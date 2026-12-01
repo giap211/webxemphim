@@ -32,6 +32,9 @@ async function refreshUpload(row: any) {
       duration = asset.duration_ms ?? duration;
     }
     await getPool().query("UPDATE videas_uploads SET status=$2::varchar,received_bytes=$3::bigint,thumbnail_url=$4,duration_ms=$5::bigint,error=CASE WHEN $2::varchar=$6::varchar THEN COALESCE(error,$7::text) ELSE error END,last_synced_at=NOW(),updated_at=NOW() WHERE id=$1::uuid", [row.id, status, received, thumbnail, duration, "error", "Videas không thể xử lý video."]);
+    if (status === "ready" && row.videas_asset_id) {
+      await getPool().query("INSERT INTO videos(videas_asset_id,creator_id,description,music) SELECT $1::text,$2::uuid,LEFT(COALESCE(NULLIF($3::text, ''),$4::text),500),LEFT('Âm thanh gốc - @' || username,160) FROM users WHERE id=$2::uuid ON CONFLICT(videas_asset_id) DO NOTHING", [row.videas_asset_id, row.creator_id, row.description, row.name || row.filename]);
+    }
   } catch (error) {
     console.error("videas/uploads/refresh", row.id, error);
     await getPool().query("UPDATE videas_uploads SET last_synced_at=NOW() WHERE id=$1::uuid", [row.id]).catch(() => undefined);

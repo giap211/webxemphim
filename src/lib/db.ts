@@ -39,7 +39,10 @@ export async function ensureDatabase() {
       await client.query("SELECT pg_advisory_xact_lock(72420261201)");
       await client.query([
         "CREATE TABLE IF NOT EXISTS users (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), username VARCHAR(20) NOT NULL UNIQUE, password_hash TEXT, avatar TEXT NOT NULL DEFAULT 'https://placehold.co/100x100/fe2c55/ffffff?text=U', bio VARCHAR(160) NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())",
-        "CREATE TABLE IF NOT EXISTS videos (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), youtube_id VARCHAR(11) NOT NULL UNIQUE, creator_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE, description VARCHAR(500) NOT NULL DEFAULT '', music VARCHAR(160) NOT NULL DEFAULT 'Âm thanh gốc', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), view_count BIGINT NOT NULL DEFAULT 0)",
+        "CREATE TABLE IF NOT EXISTS videos (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), youtube_id VARCHAR(11) UNIQUE, videas_asset_id TEXT UNIQUE, creator_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE, description VARCHAR(500) NOT NULL DEFAULT '', music VARCHAR(160) NOT NULL DEFAULT 'Âm thanh gốc', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), view_count BIGINT NOT NULL DEFAULT 0)",
+        "ALTER TABLE videos ALTER COLUMN youtube_id DROP NOT NULL",
+        "ALTER TABLE videos ADD COLUMN IF NOT EXISTS videas_asset_id TEXT",
+        "CREATE UNIQUE INDEX IF NOT EXISTS videos_videas_asset_idx ON videos(videas_asset_id) WHERE videas_asset_id IS NOT NULL",
         "CREATE TABLE IF NOT EXISTS likes (user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE, video_id UUID NOT NULL REFERENCES videos(id) ON DELETE CASCADE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY(user_id, video_id))",
         "CREATE TABLE IF NOT EXISTS bookmarks (user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE, video_id UUID NOT NULL REFERENCES videos(id) ON DELETE CASCADE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY(user_id, video_id))",
         "CREATE TABLE IF NOT EXISTS follows (follower_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE, following_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY(follower_id, following_id), CHECK(follower_id <> following_id))",
