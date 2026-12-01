@@ -1,0 +1,60 @@
+import { NextRequest, NextResponse } from "next/server";
+import { ensureDatabase, getPool } from "@/lib/db";
+import { getSessionUser } from "@/lib/auth";
+import { getYouTubeId } from "@/lib/http";
+
+export const runtime = "nodejs";
+
+export async function GET(request: NextRequest) {
+  try {
+    await ensureDatabase();
+    const user = await getSessionUser();
+    const feed = request.nextUrl.searchParams.get("feed");
+    const sort = request.nextUrl.searchParams.get("sort");
+    const limit = Math.min(50, Math.max(1, Number(request.nextUrl.searchParams.get("limit") || 30)));
+    const values: unknown[] = [user?.id || null, limit];
+    const followingFilter = feed === "following" && user ? "AND EXISTS (SELECT 1 FROM follows f WHERE f.follower_id=$1 AND f.following_id=v.creator_id)" : "";
+    const order = sort === "popular" ? "v.view_count DESC, v.created_at DESC" : "v.created_at DESC";
+    const result = await getPool().query(
+      "SELECT v.id, v.youtube_id, v.description, v.music, v.view_count, v.created_at, u.id AS creator_id, u.username, u.avatar, " +
+      "(SELECT COUNT(*)::int FROM likes l WHERE l.video_id=v.id) AS likes, " +
+      "(SELECT COUNT(*)::int FROM comments c WHERE c.video_id=v.id) AS comment_count, " +
+      "EXISTS(SELECT 1 FROM likes l WHERE l.video_id=v.id AND l.user_id=$1) AS is_liked, " +
+      "EXISTS(SELECT 1 FROM bookmarks b WHERE b.video_id=v.id AND b.user_id=$1) AS is_bookmarked, " +
+      "EXISTS(SELECT 1 FROM follows f WHERE f.following_id=v.creator_id AND f.follower_id=$1) AS is_following, " +
+      "COALESCE((SELECT json_agg(x ORDER BY x.created_at DESC) FROM (SELECT c.body AS text,cu.username AS username,c.created_at FROM comments c JOIN users cu ON cu.id=c.user_id WHERE c.video_id=v.id ORDER BY c.created_at DESC LIMIT 50) x),'[]'::json) AS comments " +
+      "FROM videos v JOIN users u ON u.id=v.creator_id WHERE TRUE " + followingFilter + " ORDER BY " + order + " LIMIT $2",
+      values
+    );
+    return NextResponse.json({ videos: result.rows.map((v) => ({
+      id: v.id, creatorId: v.creator_id, ytId: v.youtube_id, username: "@" + v.username, avatar: v.avatar,
+      description: v.description, music: v.music, likes: Number(v.likes), isLiked: v.is_liked,
+      isBookmarked: v.is_bookmarked, isFollowing: v.is_following, viewCount: Number(v.view_count),
+      comments: (v.comments || []).map((c: any) => ({ user: c.username, text: c.text, time: new Date(c.created_at).toLocaleString("vi-VN") }))
+    })) });
+  } catch (error) {
+    console.error("videos/get", error);
+    return NextResponse.json({ error: "Không thể tải bảng tin. Kiểm tra DATABASE_URL trong Vercel." }, { status: 500 });
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    await ensureDatabase();
+    const user = await getSessionUser();
+    if (!user) return NextResponse.json({ error: "Bạn cần đăng nhập để đăng video." }, { status: 401 });
+    const body = await request.json();
+    const ytId = getYouTubeId(String(body.url || body.ytId || ""));
+    const description = String(body.description || "").trim().slice(0, 500);
+    if (!ytId) return NextResponse.json({ error: "Link YouTube không hợp lệ." }, { status: 400 });
+    const result = await getPool().query(
+      "INSERT INTO videos(youtube_id,creator_id,description,music) VALUES($1,$2,$3,$4) ON CONFLICT(youtube_id) DO NOTHING RETURNING id",
+      [ytId, user.id, description || "Video mới được đăng lên TikShorts 🎬 #shorts", "Âm thanh gốc - @" + user.username]
+    );
+    if (!result.rows[0]) return NextResponse.json({ error: "Video này đã có trên TikShorts." }, { status: 409 });
+    return NextResponse.json({ ok: true, id: result.rows[0].id }, { status: 201 });
+  } catch (error) {
+    console.error("videos/post", error);
+    return NextResponse.json({ error: "Không thể đăng video." }, { status: 500 });
+  }
+}
