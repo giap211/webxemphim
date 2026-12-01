@@ -39,3 +39,58 @@ button{color:inherit;cursor:pointer}
 @media(max-width:1100px){.app-shell{grid-template-columns:205px minmax(360px,1fr)}.right-rail{display:none}.left-rail{padding-left:18px}.video-card{padding-left:10px;padding-right:10px}}
 @media(max-width:700px){body{overflow:hidden}.app-shell{display:flex;flex-direction:column;height:100dvh;min-height:0}.left-rail{display:none}.main-column{height:100%;width:100%;padding-bottom:calc(58px + env(safe-area-inset-bottom))}.mobile-header{height:52px;width:100%;display:flex;align-items:center;justify-content:space-between;padding:0 17px;flex:none}.mobile-header .brand{font-size:20px;margin:0}.mobile-header .brand-mark{width:25px;height:25px;font-size:21px}.mobile-header .icon-button{color:#fff}.feed-tabs{height:43px;gap:28px}.feed-tab{font-size:13px}.video-feed{height:calc(100dvh - 153px)}.video-card{height:calc(100dvh - 153px);min-height:390px;padding:0 10px 8px;gap:7px}.video-stage{height:100%;max-width:calc(100% - 54px);border-radius:9px;aspect-ratio:9/16}.video-info{left:13px;right:10px;bottom:16px}.video-info p{font-size:12px;margin:9px 0}.creator-row b{font-size:13px}.sound-line{font-size:10px}.action-stack{gap:14px;margin-bottom:24px}.creator-avatar{width:37px;height:37px}.action-button svg{width:25px;height:25px}.action-button small{font-size:10px}.disc{width:35px;height:35px}.mobile-nav{display:flex;position:fixed;bottom:0;left:0;right:0;height:calc(58px + env(safe-area-inset-bottom));padding:7px 10px env(safe-area-inset-bottom);background:#101014f2;border-top:1px solid #292930;z-index:10;align-items:center;justify-content:space-around;backdrop-filter:blur(18px)}.mobile-nav-item{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;flex:1;border:0;background:transparent;color:#9999a4;font-size:9px}.mobile-nav-item svg{width:21px;height:21px}.mobile-nav-item.active{color:#fff}.mobile-nav-item.active svg{color:var(--pink)}.mobile-create{width:43px;height:29px;border:0;border-radius:7px;background:linear-gradient(90deg,var(--cyan) 0 18%,#fff 18% 82%,var(--pink) 82%);color:#09090b;display:grid;place-items:center}.mobile-create svg{width:23px}.modal-backdrop{align-items:end;padding:0}.modal{width:100%;border-radius:18px 18px 0 0;padding:21px 20px calc(24px + env(safe-area-inset-bottom));border-bottom:0}.comment-modal,.share-modal{max-height:78dvh}.toast{bottom:calc(72px + env(safe-area-inset-bottom));max-width:calc(100% - 30px);white-space:normal;text-align:center}}
 @media(max-height:650px) and (min-width:701px){.video-card{min-height:580px;height:calc(100dvh - 62px)}.video-stage{height:95%}}
+
+
+/* TikShorts reference layout: immersive full-screen vertical feed */
+html, body { width:100%; height:100%; min-height:100%; overflow:hidden; }
+.app-shell {
+  width:100%; max-width:none; height:100dvh; min-height:0;
+  display:flex; align-items:center; justify-content:center;
+  margin:0; overflow:hidden; background:#000;
+}
+.left-rail, .right-rail, .mobile-header, .feed-tabs, .mobile-nav { display:none !important; }
+.main-column {
+  width:410px; max-width:100vw; height:92dvh; max-height:860px;
+  min-width:0; padding:0; margin:0; display:flex; align-items:stretch;
+  justify-content:center; overflow:hidden; background:#000;
+}
+.video-feed {
+  width:100%; max-width:none; height:100%; flex:1 1 auto; min-height:0;
+  overflow-y:auto; overscroll-behavior-y:contain; scroll-snap-type:y mandatory;
+  scrollbar-width:none; background:#000;
+}
+.video-card {
+  position:relative; display:block; width:100%; height:100%; min-height:100%;
+  padding:0; margin:0; scroll-snap-align:start; overflow:hidden; background:#000;
+}
+.video-stage {
+  position:absolute; inset:0; width:100%; height:100%; max-width:none;
+  aspect-ratio:auto; border-radius:0; overflow:hidden; background:#000;
+}
+.video-stage video { width:100%; height:100%; object-fit:cover; }
+.action-stack {
+  position:absolute; z-index:5; right:10px; bottom:24px; align-self:auto;
+  margin:0; gap:17px;
+}
+.video-info { z-index:4; left:16px; right:70px; bottom:25px; }
+.sound-toggle { z-index:5; }
+.center-play { z-index:5; }
+.modal-backdrop { z-index:20; }
+
+@media (max-width:700px) {
+  .app-shell { display:block; width:100vw; height:100dvh; min-height:0; }
+  .main-column {
+    display:block; width:100vw; max-width:100vw; height:100dvh;
+    max-height:none; padding:0; margin:0;
+  }
+  .video-feed { width:100vw; height:100dvh; max-height:none; }
+  .video-card {
+    width:100vw; height:100dvh; min-height:100dvh; padding:0;
+  }
+  .video-stage { position:absolute; inset:0; width:100%; height:100%; max-width:none; border-radius:0; }
+  .video-stage video { object-fit:cover; }
+  .action-stack { right:10px; bottom:calc(28px + env(safe-area-inset-bottom)); gap:17px; }
+  .video-info { left:15px; right:72px; bottom:calc(28px + env(safe-area-inset-bottom)); }
+  .sound-toggle { top:calc(14px + env(safe-area-inset-top)); right:14px; }
+  .toast { bottom:calc(24px + env(safe-area-inset-bottom)); }
+}
