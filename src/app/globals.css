@@ -177,3 +177,37 @@
     bottom: calc(91px + env(safe-area-inset-bottom));
   }
 }
+
+
+/* WSA / wide-window layout: use the full available height instead of
+   leaving the desktop phone mockup vertically letterboxed. */
+@media (min-width: 640px) {
+  .app-container {
+    height: 100dvh;
+    max-height: none;
+  }
+  .bottom-nav {
+    bottom: 8px;
+  }
+  .right-tools {
+    bottom: 78px;
+  }
+  .video-caption {
+    bottom: 78px;
+  }
+}
+
+/* Keep the dock and video metadata low on compact WSA windows too. */
+@media (min-width: 640px) and (max-height: 700px) {
+  .app-container {
+    height: 100dvh;
+    max-height: none;
+  }
+  .bottom-nav {
+    bottom: 4px;
+  }
+  .right-tools,
+  .video-caption {
+    bottom: 74px;
+  }
+}
