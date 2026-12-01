@@ -124,10 +124,10 @@
   .bottom-nav{
     left:12px;
     right:12px;
-    bottom:calc(10px + env(safe-area-inset-bottom));
-    height:66px;
-    padding:5px 7px;
-    border-radius:32px;
+    bottom:0;
+    height:calc(66px + env(safe-area-inset-bottom));
+    padding:5px 7px calc(5px + env(safe-area-inset-bottom));
+    border-radius:32px 32px 0 0;
   }
   .right-tools{bottom:calc(91px + env(safe-area-inset-bottom))}
   .video-caption{bottom:calc(91px + env(safe-area-inset-bottom))}
