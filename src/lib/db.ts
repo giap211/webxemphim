@@ -33,8 +33,11 @@ export async function ensureDatabase() {
   if (!globalThis.tikShortsSchemaReady) {
     globalThis.tikShortsSchemaReady = (async () => {
       const db = getPool();
-      await db.query("CREATE EXTENSION IF NOT EXISTS pgcrypto");
-      await db.query([
+      const client = await db.connect();
+      try {
+      await client.query("BEGIN");
+      await client.query("SELECT pg_advisory_xact_lock(72420261201)");
+      await client.query([
         "CREATE TABLE IF NOT EXISTS users (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), username VARCHAR(20) NOT NULL UNIQUE, password_hash TEXT, avatar TEXT NOT NULL DEFAULT 'https://placehold.co/100x100/fe2c55/ffffff?text=U', bio VARCHAR(160) NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())",
         "CREATE TABLE IF NOT EXISTS videos (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), youtube_id VARCHAR(11) NOT NULL UNIQUE, creator_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE, description VARCHAR(500) NOT NULL DEFAULT '', music VARCHAR(160) NOT NULL DEFAULT 'Âm thanh gốc', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), view_count BIGINT NOT NULL DEFAULT 0)",
         "CREATE TABLE IF NOT EXISTS likes (user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE, video_id UUID NOT NULL REFERENCES videos(id) ON DELETE CASCADE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY(user_id, video_id))",
@@ -49,9 +52,9 @@ export async function ensureDatabase() {
         "CREATE INDEX IF NOT EXISTS notifications_user_idx ON notifications(recipient_id, created_at DESC)"
       ].join(";"));
       for (const [youtubeId, username, avatar, description, music] of seedVideos) {
-        await db.query("INSERT INTO users(username, avatar) VALUES($1,$2) ON CONFLICT(username) DO UPDATE SET avatar=EXCLUDED.avatar", [username, avatar]);
-        await db.query(
-          "INSERT INTO videos(youtube_id, creator_id, description, music) SELECT $1,id,$3,$4 FROM users WHERE username=$2 ON CONFLICT(youtube_id) DO NOTHING",
+        await client.query("INSERT INTO users(username, avatar) VALUES($1::varchar(20),$2::text) ON CONFLICT(username) DO UPDATE SET avatar=EXCLUDED.avatar", [username, avatar]);
+        await client.query(
+          "INSERT INTO videos(youtube_id, creator_id, description, music) SELECT $1::varchar(11),id,$3::varchar(500),$4::varchar(160) FROM users WHERE username=$2::varchar(20) ON CONFLICT(youtube_id) DO NOTHING",
           [youtubeId, username, description, music]
         );
       }
@@ -64,11 +67,18 @@ export async function ensureDatabase() {
         ["ysz5S6PUM-U","thao_vy","Nghe nhạc này dễ ngủ cực kỳ!"],
       ] as const;
       for (const [youtubeId, username, body] of starterComments) {
-        await db.query("INSERT INTO users(username) VALUES($1) ON CONFLICT(username) DO NOTHING", [username]);
-        await db.query(
-          "INSERT INTO comments(user_id,video_id,body) SELECT u.id,v.id,$3 FROM users u CROSS JOIN videos v WHERE u.username=$1 AND v.youtube_id=$2 AND NOT EXISTS (SELECT 1 FROM comments c WHERE c.user_id=u.id AND c.video_id=v.id AND c.body=$3)",
+        await client.query("INSERT INTO users(username) VALUES($1::varchar(20)) ON CONFLICT(username) DO NOTHING", [username]);
+        await client.query(
+          "INSERT INTO comments(user_id,video_id,body) SELECT u.id,v.id,$3::varchar(500) FROM users u CROSS JOIN videos v WHERE u.username=$1::varchar(20) AND v.youtube_id=$2::varchar(11) AND NOT EXISTS (SELECT 1 FROM comments c WHERE c.user_id=u.id AND c.video_id=v.id AND c.body=$3::varchar(500))",
           [username, youtubeId, body]
         );
+      }
+      await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      } finally {
+        client.release();
       }
     })().catch((error) => {
       globalThis.tikShortsSchemaReady = undefined;
