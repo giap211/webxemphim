@@ -1,14 +1,17 @@
-# webxemphim — Rust + WebAssembly
+# TikShorts — Next.js
 
-The web client is rebuilt with Rust, Leptos CSR and WebAssembly. Existing Vercel API routes remain the movie-data layer and image proxy.
+A responsive short-video feed built with Next.js App Router, React and TypeScript.
 
-## Local development
-Install Rust, then run `rustup target add wasm32-unknown-unknown`, `cargo install trunk`, and `trunk serve`.
+## Development
+```bash
+npm install
+npm run dev
+```
 
 ## Production
-Run `bash scripts/build.sh`. Trunk writes the static client to `dist/`; Vercel keeps the existing `/api/*` functions available.
+```bash
+npm run build
+npm run start
+```
 
-## Structure
-- `src/main.rs`: Leptos UI, catalogue, search, detail and episode player.
-- `styles.css`: responsive dark interface with Liquid Glass-inspired dock and purple accents.
-- `api/`: existing movie data and image proxy functions.
+Vercel detects Next.js automatically. The current prototype supports a vertical video feed, autoplay/pause on visibility, mute, likes, follows, comments UI, bookmarks, share links, and adding public video URLs. User-generated data is currently held in browser memory and is not persisted to a database yet.
