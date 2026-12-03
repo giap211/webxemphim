@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { ensureDatabase, getPool } from "@/lib/db";
 export const runtime = "nodejs";
 const ROOT = "https://apishort.com/v1";
 type AnyObject = Record<string, any>;
@@ -18,6 +19,15 @@ function videoUrl(value: any): string {
     }
   }
   return "";
+}
+function streamExpiryOf(item: AnyObject): Date {
+  const raw = item?.expires ?? item?.expires_at ?? item?.expiresAt ?? item?.expire_time ?? item?.expireTime;
+  const numeric = Number(raw);
+  if (Number.isFinite(numeric) && numeric > 1e12) return new Date(numeric);
+  if (Number.isFinite(numeric) && numeric > 1e9) return new Date(numeric * 1000);
+  if (typeof raw === "string") { const parsed = Date.parse(raw); if (Number.isFinite(parsed)) return new Date(parsed); }
+  const seconds = Number(item?.expires_in ?? item?.expiresIn);
+  return new Date(Date.now() + (Number.isFinite(seconds) && seconds > 0 ? seconds : 30 * 60) * 1000);
 }
 async function requestApi(path: string) {
   const key = process.env.APISHORT_API_KEY;
@@ -42,6 +52,16 @@ export async function GET(request: NextRequest) {
   };
   if (!paths[platform]) return NextResponse.json({ error: "Nền tảng APIShort này chưa hỗ trợ lấy tập." }, { status: 400 });
   try {
+    await ensureDatabase();
+    const cached = await getPool().query(
+      "SELECT apishort_video_url,apishort_video_expires_at FROM videos WHERE reelshort_book_id=$1 AND reelshort_episode=$2 AND reelshort_chapter_id=$3 AND reelshort_filtered_title=$4 LIMIT 1",
+      [bookId, episode, chapterId, platform]
+    );
+    const cachedUrl = cached.rows[0]?.apishort_video_url;
+    const cachedExpiry = cached.rows[0]?.apishort_video_expires_at ? new Date(cached.rows[0].apishort_video_expires_at).getTime() : 0;
+    if (typeof cachedUrl === "string" && cachedUrl.startsWith("https://") && cachedExpiry > Date.now() + 45000) {
+      return NextResponse.json({ videoUrl: cachedUrl, episode, cached: true }, { headers: { "Cache-Control": "private, no-store" } });
+    }
     const payload = await requestApi(paths[platform]);
     const items = flatten(payload);
     const selected = items.find(item => {
@@ -50,13 +70,18 @@ export async function GET(request: NextRequest) {
       return n === episode || id === chapterId;
     });
     const url = videoUrl(selected) || videoUrl(payload);
-    console.info("APIShort playback probe", { platform, rootKeys: Object.keys(payload || {}).slice(0, 30), itemCount: items.length, selectedKeys: selected ? Object.keys(selected).slice(0, 40) : [], videoType: typeof selected?.video, videoObjectKeys: selected?.video && typeof selected.video === "object" ? Object.keys(selected.video).slice(0, 30) : [], videoVariantTypes: { video: typeof selected?.video, video1080: typeof selected?.video_1080, video720: typeof selected?.video_720, video480: typeof selected?.video_480 }, mediaKeys: items.flatMap(item => Object.keys(item).filter(key => /(url|play|video|stream|hls|source|file|link)/i.test(key))).slice(0, 60) });
-    if (!url) return NextResponse.json({ error: "APIShort chưa trả về đường dẫn phát cho tập này. Có thể nguồn chỉ cung cấp metadata hoặc yêu cầu mở khóa." }, { status: 502 });
+    if (!url) return NextResponse.json({ error: "APIShort chưa trả về đường dẫn phát cho tập này." }, { status: 502 });
     const parsed = new URL(url);
     if (parsed.protocol !== "https:") return NextResponse.json({ error: "Đường dẫn video không an toàn." }, { status: 502 });
-    return NextResponse.json({ videoUrl: url, episode }, { headers: { "Cache-Control": "private, no-store" } });
+    const expiresAt = streamExpiryOf(selected || {});
+    await getPool().query(
+      "UPDATE videos SET apishort_video_url=$5,apishort_video_expires_at=$6 WHERE reelshort_book_id=$1 AND reelshort_episode=$2 AND reelshort_chapter_id=$3 AND reelshort_filtered_title=$4",
+      [bookId, episode, chapterId, platform, url, expiresAt]
+    );
+    return NextResponse.json({ videoUrl: url, episode, cached: false }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Không thể kết nối APIShort.";
-    return NextResponse.json({ error: message }, { status: 502 });
+    const status = message.includes("HTTP 429") ? 429 : 502;
+    return NextResponse.json({ error: status === 429 ? "APIShort đã hết lượt gọi miễn phí trong ngày. Video đã lưu vẫn phát được nếu còn link hợp lệ." : message }, { status });
   }
 }
