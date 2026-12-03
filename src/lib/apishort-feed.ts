@@ -24,7 +24,7 @@ function pick(item: Item, keys: string[]) {
   return undefined;
 }
 function hasVietnamese(item: Item) {
-  const keys = /(^|_)(audio|dub|voice|subtitle|subtitles|caption|language|lang|locale)(_|$)/i;
+  const keys = /(audio|dub|voice|subtitle|subtitles|caption|language|lang|locale)/i;
   const values = Object.entries(item).filter(([k]) => keys.test(k)).map(([,v]) => typeof v === "string" ? v : JSON.stringify(v));
   const text = values.join(" ").toLowerCase();
   return /vietnamese|vietnam|tiếng việt|vietsub|vi-vn|(^|[\s"'=:,\[])vi([\s"'=:,\],]|$)/i.test(text);
