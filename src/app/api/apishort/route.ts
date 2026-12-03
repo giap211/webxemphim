@@ -11,7 +11,7 @@ function flatten(value: any, out: AnyObject[] = [], depth = 0): AnyObject[] {
   return out;
 }
 function videoUrl(value: any): string {
-  const keys = ["video_url","videoUrl","play_url","playUrl","url","src","hls_url","hlsUrl","m3u8","stream_url","streamUrl"];
+  const keys = ["video_url","videoUrl","play_url","playUrl","url","src","hls_url","hlsUrl","m3u8","stream_url","streamUrl","video","play","stream","download_url","file_url","link","video_path"];
   for (const item of flatten(value)) for (const key of keys) {
     const v = item[key];
     if (typeof v === "string" && /^https:\/\//i.test(v) && (/\.(m3u8|mp4|m4v|mpd)(\?|$)/i.test(v) || /video|play|stream|cdn/i.test(key))) return v;
@@ -48,7 +48,8 @@ export async function GET(request: NextRequest) {
       const id = String(item.chapterId ?? item.chapter_id ?? item.episodeId ?? item.episode_id ?? item.id ?? item.vid ?? "");
       return n === episode || id === chapterId;
     });
-    const url = videoUrl(selected || payload);
+    const url = videoUrl(selected) || videoUrl(payload);
+    console.info("APIShort playback probe", { platform, rootKeys: Object.keys(payload || {}).slice(0, 30), itemCount: items.length, selectedKeys: selected ? Object.keys(selected).slice(0, 40) : [], mediaKeys: items.flatMap(item => Object.keys(item).filter(key => /(url|play|video|stream|hls|source|file|link)/i.test(key))).slice(0, 60) });
     if (!url) return NextResponse.json({ error: "APIShort chưa trả về đường dẫn phát cho tập này. Có thể nguồn chỉ cung cấp metadata hoặc yêu cầu mở khóa." }, { status: 502 });
     const parsed = new URL(url);
     if (parsed.protocol !== "https:") return NextResponse.json({ error: "Đường dẫn video không an toàn." }, { status: 502 });
