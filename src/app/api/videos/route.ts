@@ -2,12 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { ensureDatabase, getPool } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import { getYouTubeId } from "@/lib/http";
+import { syncApiShortFeed } from "@/lib/apishort-feed";
 
 export const runtime = "nodejs";
 
 export async function GET(request: NextRequest) {
   try {
     await ensureDatabase();
+    try { await syncApiShortFeed(); } catch (error) { console.error("apishort/feed sync", error); }
     const user = await getSessionUser();
     const feed = request.nextUrl.searchParams.get("feed");
     const sort = request.nextUrl.searchParams.get("sort");
