@@ -14,7 +14,7 @@ function videoUrl(value: any): string {
   const keys = ["video_url","videoUrl","play_url","playUrl","url","src","hls_url","hlsUrl","m3u8","stream_url","streamUrl"];
   for (const item of flatten(value)) for (const key of keys) {
     const v = item[key];
-    if (typeof v === "string" && /^https:\/\//i.test(v) && (/\.m3u8(\?|$)/i.test(v) || /video|play|stream|cdn/i.test(key))) return v;
+    if (typeof v === "string" && /^https:\/\//i.test(v) && (/\.(m3u8|mp4|m4v|mpd)(\?|$)/i.test(v) || /video|play|stream|cdn/i.test(key))) return v;
   }
   return "";
 }
