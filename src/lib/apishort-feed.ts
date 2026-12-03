@@ -8,9 +8,6 @@ const SOURCES = [
   { platform: "shortmax", catalog: "/shortmax/api/v1/new?lang=vi&page=1", episodes: (id: string) => `/shortmax/api/v1/alleps/${encodeURIComponent(id)}?lang=vi` },
   { platform: "shortmax", catalog: "/shortmax/api/v1/popular?lang=vi&page=1", episodes: (id: string) => `/shortmax/api/v1/alleps/${encodeURIComponent(id)}?lang=vi` },
   { platform: "shortmax", catalog: "/shortmax/api/v1/hot?lang=vi&page=1", episodes: (id: string) => `/shortmax/api/v1/alleps/${encodeURIComponent(id)}?lang=vi` },
-  { platform: "dramabox", catalog: "/dramabox/api/dramabox/dubbed?classify=terpopuler&page=1&lang=vi", episodes: (id: string) => `/dramabox/api/dramabox/allepisode?bookId=${encodeURIComponent(id)}` },
-  { platform: "goodshort", catalog: "/goodshort/home?lang=vi&channel=-1&page=1&size=20", episodes: (id: string) => `/goodshort/chapters/${encodeURIComponent(id)}?lang=vi` },
-  { platform: "microdrama", catalog: "/microdrama/api/microdrama/list?lang=vi&page=1&limit=20", episodes: (id: string) => `/microdrama/api/microdrama/drama/${encodeURIComponent(id)}?lang=vi` },
 ];
 
 function flatten(value: any, out: Item[] = [], depth = 0): Item[] {
@@ -53,6 +50,28 @@ function languageFields(value: any, out: Array<{key:string;value:string}> = [], 
   }
   return out.slice(0, 20);
 }
+function streamUrlOf(value: any, depth = 0): string {
+  if (depth > 7 || value == null) return "";
+  if (typeof value === "string") return /^https?:\/\//i.test(value) ? value : "";
+  if (Array.isArray(value)) {
+    for (const item of value) { const found = streamUrlOf(item, depth + 1); if (found) return found; }
+    return "";
+  }
+  if (typeof value !== "object") return "";
+  const preferred = ["video_1080","video_720","video","video_url","videoUrl","play_url","playUrl","stream_url","streamUrl","url","src","video_480","hls_url","m3u8"];
+  for (const key of preferred) if (value[key] !== undefined) { const found = streamUrlOf(value[key], depth + 1); if (found) return found; }
+  for (const [key, child] of Object.entries(value)) if (/(video|play|stream|url|hls|file|link)/i.test(key)) { const found = streamUrlOf(child, depth + 1); if (found) return found; }
+  return "";
+}
+function streamExpiryOf(item: Item): Date {
+  const raw = pick(item, ["expires","expires_at","expiresAt","expire_time","expireTime"]);
+  const numeric = Number(raw);
+  if (Number.isFinite(numeric) && numeric > 1e12) return new Date(numeric);
+  if (Number.isFinite(numeric) && numeric > 1e9) return new Date(numeric * 1000);
+  if (typeof raw === "string") { const parsed = Date.parse(raw); if (Number.isFinite(parsed)) return new Date(parsed); }
+  const seconds = Number(pick(item, ["expires_in","expiresIn"]));
+  return new Date(Date.now() + (Number.isFinite(seconds) && seconds > 0 ? seconds : 30 * 60) * 1000);
+}
 
 export async function syncApiShortFeed(force = false) {
   const now = Date.now();
@@ -64,17 +83,19 @@ export async function syncApiShortFeed(force = false) {
   const lock = await lockClient.query("SELECT pg_try_advisory_lock(72420261203) AS locked");
   if (!lock.rows[0]?.locked) { lockClient.release(); return; }
   try {
-  const state = await db.query("SELECT synced_at FROM source_sync_state WHERE source='apishort_vi_v4'");
+  const state = await db.query("SELECT synced_at FROM source_sync_state WHERE source='apishort_vi_v5'");
   if (!force && state.rows[0] && now - new Date(state.rows[0].synced_at).getTime() < 12 * 60 * 60 * 1000) return;
   const user = await db.query("INSERT INTO users(username,avatar,bio) VALUES('apishort_vietnam','https://placehold.co/100x100/fe2c55/ffffff?text=VI','Phim ngắn có tiếng Việt từ APIShort') ON CONFLICT(username) DO UPDATE SET bio=EXCLUDED.bio RETURNING id");
   const creatorId = user.rows[0].id;
   let inserted = 0;
+  let rateLimited = false;
+  const seenDramaIds = new Set<string>();
   for (const source of SOURCES) {
     try {
       const payload = await api(source.catalog);
       const allCandidates = flatten(payload).filter(item => idOf(item) && titleOf(item));
-      const candidates = allCandidates.filter(item => hasVietnamese(item)).slice(0, 3);
-      console.info("APIShort catalog probe", { platform: source.platform, rootKeys: Object.keys(payload || {}).slice(0, 25), candidates: allCandidates.length, vietnamese: candidates.length, titleSample: allCandidates.slice(0, 15).map(titleOf), sample: allCandidates.slice(0, 2).map(item => ({ id: idOf(item), title: titleOf(item), keys: Object.keys(item).slice(0, 35), languages: languageFields(item) })) });
+      const candidates = allCandidates.filter(item => hasVietnamese(item) && !seenDramaIds.has(idOf(item))).slice(0, 3);
+      for (const drama of candidates) seenDramaIds.add(idOf(drama));
       for (const drama of candidates) {
         const dramaId = idOf(drama);
         const poster = coverOf(drama);
@@ -87,18 +108,22 @@ export async function syncApiShortFeed(force = false) {
             const number = episodeNo(ep, fallback);
             const chapterId = String(pick(ep, ["chapterId","chapter_id","episodeId","episode_id","id","vid"]) ?? number);
             const desc = (titleOf(drama) + " · Tập " + number + (pick(drama, ["description","desc","intro","synopsis"]) ? " — " + String(pick(drama, ["description","desc","intro","synopsis"])) : "")).slice(0, 500);
+            const videoUrl = streamUrlOf(ep);
+            const expiresAt = videoUrl ? streamExpiryOf(ep) : null;
             const result = await db.query(
-              "INSERT INTO videos(creator_id,description,music,reelshort_book_id,reelshort_episode,reelshort_chapter_id,reelshort_filtered_title,reelshort_cover_url,created_at) VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$8,NOW() - (($9::int - $5::int) * INTERVAL '1 second')) ON CONFLICT DO NOTHING RETURNING id",
-              [creatorId, desc, "APIShort · " + source.platform + " · Tiếng Việt", dramaId, number, chapterId, source.platform, poster || null, number]
+              "INSERT INTO videos(creator_id,description,music,reelshort_book_id,reelshort_episode,reelshort_chapter_id,reelshort_filtered_title,reelshort_cover_url,apishort_video_url,apishort_video_expires_at,created_at) VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$8,$9,$10,NOW() - (($11::int - $5::int) * INTERVAL '1 second')) ON CONFLICT (reelshort_book_id,reelshort_episode) WHERE reelshort_book_id IS NOT NULL DO UPDATE SET apishort_video_url=COALESCE(EXCLUDED.apishort_video_url,videos.apishort_video_url),apishort_video_expires_at=COALESCE(EXCLUDED.apishort_video_expires_at,videos.apishort_video_expires_at) RETURNING id",
+              [creatorId, desc, "APIShort · " + source.platform + " · Tiếng Việt", dramaId, number, chapterId, source.platform, poster || null, videoUrl || null, expiresAt, number]
             );
             inserted += result.rowCount || 0;
           }
-        } catch (error) { console.error("apishort episodes", source.platform, dramaId, error); }
+        } catch (error) { console.error("apishort episodes", source.platform, dramaId, error); if (String(error).includes("429")) rateLimited = true; }
+        if (rateLimited) break;
       }
-    } catch (error) { console.error("apishort catalog", source.platform, error); }
+    } catch (error) { console.error("apishort catalog", source.platform, error); if (String(error).includes("429")) rateLimited = true; }
+    if (rateLimited) break;
   }
-  await db.query("INSERT INTO source_sync_state(source,synced_at) VALUES('apishort_vi_v4',NOW()) ON CONFLICT(source) DO UPDATE SET synced_at=NOW()");
-  console.info("APIShort Vietnamese feed synced", { inserted, syncKey: "apishort_vi_v4" });
+  await db.query("INSERT INTO source_sync_state(source,synced_at) VALUES('apishort_vi_v5',NOW()) ON CONFLICT(source) DO UPDATE SET synced_at=NOW()");
+  console.info("APIShort Vietnamese feed synced", { inserted, cachedStreams: true, rateLimited });
   } finally {
     try { await lockClient.query("SELECT pg_advisory_unlock(72420261203)"); } finally { lockClient.release(); }
   }
