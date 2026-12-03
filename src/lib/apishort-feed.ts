@@ -15,7 +15,7 @@ function flatten(value: any, out: Item[] = [], depth = 0): Item[] {
   if (depth > 5 || value == null) return out;
   if (Array.isArray(value)) { for (const item of value) flatten(item, out, depth + 1); return out; }
   if (typeof value !== "object") return out;
-  if (Object.keys(value).some(k => /book.?id|drama.?id|series.?id|video.?id|episode.?id/i.test(k))) out.push(value);
+  if (Object.keys(value).some(k => /^(id|vid|book.?id|drama.?id|series.?id|video.?id|episode.?id)$/i.test(k))) out.push(value);
   for (const [key, child] of Object.entries(value)) if (typeof child === "object" && child !== null) flatten(child, out, depth + 1);
   return out;
 }
@@ -24,10 +24,8 @@ function pick(item: Item, keys: string[]) {
   return undefined;
 }
 function hasVietnamese(item: Item) {
-  const keys = /(audio|dub|voice|subtitle|subtitles|caption|language|lang|locale)/i;
-  const values = Object.entries(item).filter(([k]) => keys.test(k)).map(([,v]) => typeof v === "string" ? v : JSON.stringify(v));
-  const text = values.join(" ").toLowerCase();
-  return /vietnamese|vietnam|tiếng việt|vietsub|vi-vn|(^|[\s"'=:,\[])vi([\s"'=:,\],]|$)/i.test(text);
+  const text = languageFields(item).map(entry => entry.value).join(" ").toLowerCase();
+  return /vietnamese|vietnam|tiếng việt|vietsub|vi-vn|(^|[\\s"'=:,\\[])vi([\\s"'=:,\\],]|$)/i.test(text);
 }
 async function api(path: string) {
   const key = process.env.APISHORT_API_KEY;
@@ -41,6 +39,16 @@ function idOf(item: Item) { return String(pick(item, ["bookId","book_id","dramaI
 function titleOf(item: Item) { return String(pick(item, ["bookTitle","book_title","title","name","drama_name","series_name"]) ?? ""); }
 function coverOf(item: Item) { return String(pick(item, ["bookPic","book_pic","cover","cover_url","coverUrl","poster","poster_url","thumbnail","image"]) ?? ""); }
 function episodeNo(item: Item, fallback: number) { const n = Number(pick(item, ["episode","episodeNo","episode_no","chapter","chapterNo","chapter_no","index","number"]) ?? fallback); return Number.isInteger(n) && n > 0 ? n : fallback; }
+function languageFields(value: any, out: Array<{key:string;value:string}> = [], depth = 0) {
+  if (depth > 4 || value == null || typeof value !== "object") return out;
+  for (const [key, child] of Object.entries(value)) {
+    if (/(audio|dub|voice|subtitle|caption|language|lang|locale)/i.test(key)) {
+      out.push({ key, value: typeof child === "string" ? child : JSON.stringify(child).slice(0, 180) });
+    }
+    if (child && typeof child === "object") languageFields(child, out, depth + 1);
+  }
+  return out.slice(0, 20);
+}
 
 export async function syncApiShortFeed(force = false) {
   const now = Date.now();
@@ -48,7 +56,7 @@ export async function syncApiShortFeed(force = false) {
   globalThis.apiShortSyncAt = now;
   await ensureDatabase();
   const db = getPool();
-  const state = await db.query("SELECT synced_at FROM source_sync_state WHERE source='apishort_vi'");
+  const state = await db.query("SELECT synced_at FROM source_sync_state WHERE source='apishort_vi_v2'");
   if (!force && state.rows[0] && now - new Date(state.rows[0].synced_at).getTime() < 12 * 60 * 60 * 1000) return;
   const user = await db.query("INSERT INTO users(username,avatar,bio) VALUES('apishort_vietnam','https://placehold.co/100x100/fe2c55/ffffff?text=VI','Phim ngắn có tiếng Việt từ APIShort') ON CONFLICT(username) DO UPDATE SET bio=EXCLUDED.bio RETURNING id");
   const creatorId = user.rows[0].id;
@@ -56,7 +64,9 @@ export async function syncApiShortFeed(force = false) {
   for (const source of SOURCES) {
     try {
       const payload = await api(source.catalog);
-      const candidates = flatten(payload).filter(item => idOf(item) && titleOf(item) && hasVietnamese(item)).slice(0, 3);
+      const allCandidates = flatten(payload).filter(item => idOf(item) && titleOf(item));
+      const candidates = allCandidates.filter(item => hasVietnamese(item)).slice(0, 3);
+      console.info("APIShort catalog probe", { platform: source.platform, rootKeys: Object.keys(payload || {}).slice(0, 25), candidates: allCandidates.length, vietnamese: candidates.length, sample: allCandidates.slice(0, 2).map(item => ({ id: idOf(item), title: titleOf(item), keys: Object.keys(item).slice(0, 35), languages: languageFields(item) })) });
       for (const drama of candidates) {
         const dramaId = idOf(drama);
         const poster = coverOf(drama);
@@ -79,6 +89,6 @@ export async function syncApiShortFeed(force = false) {
       }
     } catch (error) { console.error("apishort catalog", source.platform, error); }
   }
-  await db.query("INSERT INTO source_sync_state(source,synced_at) VALUES('apishort_vi',NOW()) ON CONFLICT(source) DO UPDATE SET synced_at=NOW()");
-  console.info("APIShort Vietnamese feed synced", { inserted });
+  await db.query("INSERT INTO source_sync_state(source,synced_at) VALUES('apishort_vi_v2',NOW()) ON CONFLICT(source) DO UPDATE SET synced_at=NOW()");
+  console.info("APIShort Vietnamese feed synced", { inserted, syncKey: "apishort_vi_v2" });
 }
