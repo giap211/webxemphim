@@ -15,7 +15,7 @@ function flatten(value: any, out: Item[] = [], depth = 0): Item[] {
   if (depth > 5 || value == null) return out;
   if (Array.isArray(value)) { for (const item of value) flatten(item, out, depth + 1); return out; }
   if (typeof value !== "object") return out;
-  if (Object.keys(value).some(k => /book.?id|drama.?id|series.?id|video.?id|episode.?id/i.test(k))) out.push(value);
+  if (Object.keys(value).some(k => /^(id|vid|book.?id|drama.?id|series.?id|video.?id|episode.?id)$/i.test(k))) out.push(value);
   for (const [key, child] of Object.entries(value)) if (typeof child === "object" && child !== null) flatten(child, out, depth + 1);
   return out;
 }
