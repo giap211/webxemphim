@@ -52,7 +52,7 @@ function languageFields(value: any, out: Array<{key:string;value:string}> = [], 
 }
 function streamUrlOf(value: any, depth = 0): string {
   if (depth > 7 || value == null) return "";
-  if (typeof value === "string") return /^https?:\\/\\//i.test(value) ? value : "";
+  if (typeof value === "string") return /^https?:\/\//i.test(value) ? value : "";
   if (Array.isArray(value)) {
     for (const item of value) { const found = streamUrlOf(item, depth + 1); if (found) return found; }
     return "";
