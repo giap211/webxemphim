@@ -94,12 +94,8 @@ export async function syncApiShortFeed(force = false) {
     try {
       const payload = await api(source.catalog);
       const allCandidates = flatten(payload).filter(item => idOf(item) && titleOf(item));
-      const candidates = allCandidates.filter(item => {
-        const id = idOf(item);
-        if (!hasVietnamese(item) || seenDramaIds.has(id)) return false;
-        seenDramaIds.add(id);
-        return true;
-      }).slice(0, 3);
+      const candidates = allCandidates.filter(item => hasVietnamese(item) && !seenDramaIds.has(idOf(item))).slice(0, 3);
+      for (const drama of candidates) seenDramaIds.add(idOf(drama));
       for (const drama of candidates) {
         const dramaId = idOf(drama);
         const poster = coverOf(drama);
