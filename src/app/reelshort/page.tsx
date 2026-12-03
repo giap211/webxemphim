@@ -132,7 +132,7 @@ export default function ReelShortPage() {
         <div className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3"><i className="fa-solid fa-magnifying-glass text-xs text-white/40" /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Tìm tên phim..." className="h-11 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-white/35" />{query && <button type="button" onClick={() => { setQuery(""); void loadCatalog(category); }} className="text-xs text-white/45">Xóa</button>}</div>
         <button disabled={loading} className="rounded-xl bg-[#fe2c55] px-4 text-sm font-semibold disabled:opacity-50">Tìm</button>
       </form>
-      <div className="mx-auto mt-3 flex max-w-5xl gap-2 overflow-x-auto">{categories.map(item => <button key={item.id} onClick={() => setCategory(item.id)} className={"shrink-0 rounded-full px-3.5 py-2 text-xs font-semibold " + (category === item.id && !searched ? "bg-white text-black" : "bg-white/10 text-white/65")}>{item.label}</button>)}</div>
+      <div className="mx-auto mt-3 flex max-w-5xl gap-2 overflow-x-auto">{categories.map(item => <button key={item.id} onClick={() => { setCategory(item.id); if (category === item.id) void loadCatalog(item.id); }} className={"shrink-0 rounded-full px-3.5 py-2 text-xs font-semibold " + (category === item.id && !searched ? "bg-white text-black" : "bg-white/10 text-white/65")}>{item.label}</button>)}</div>
     </header>
     <div className="mx-auto max-w-5xl px-4 pb-12 pt-4">
       {cacheNotice && <p className="mb-3 rounded-xl border border-amber-300/20 bg-amber-300/5 p-3 text-xs text-amber-100/80">{cacheNotice}</p>}
