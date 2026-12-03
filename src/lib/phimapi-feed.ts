@@ -51,12 +51,13 @@ function episodeNumber(name: string, fallback: number) {
 export async function syncPhimApiFeed(force = false) {
   await ensureDatabase();
   const db = getPool();
-  const lock = await db.query("SELECT pg_try_advisory_lock(83420261203) AS locked");
-  if (!lock.rows[0]?.locked) return;
+  const client = await db.connect();
+  const lock = await client.query("SELECT pg_try_advisory_lock(83420261203) AS locked");
+  if (!lock.rows[0]?.locked) { client.release(); return; }
   try {
     const now = Date.now();
     if (!force && globalThis.phimApiSyncAt && now - globalThis.phimApiSyncAt < SYNC_INTERVAL_MS) return;
-    const state = await db.query("SELECT synced_at FROM source_sync_state WHERE source='phimapi_china_animation' LIMIT 1");
+    const state = await client.query("SELECT synced_at FROM source_sync_state WHERE source='phimapi_china_animation' LIMIT 1");
     if (!force && state.rows[0]?.synced_at && Date.now() - new Date(state.rows[0].synced_at).getTime() < SYNC_INTERVAL_MS) {
       globalThis.phimApiSyncAt = now;
       return;
@@ -69,10 +70,10 @@ export async function syncPhimApiFeed(force = false) {
       .filter((movie) => movie.slug && isTargetMovie(movie))
       .slice(0, 12);
 
-    await db.query(
+    await client.query(
       "INSERT INTO users(username,avatar,bio) VALUES('phimapi_official','https://placehold.co/100x100/fe2c55/ffffff?text=PA','Phim hoạt hình Trung Quốc · PhimAPI') ON CONFLICT(username) DO NOTHING"
     );
-    const creator = await db.query("SELECT id FROM users WHERE username='phimapi_official' LIMIT 1");
+    const creator = await client.query("SELECT id FROM users WHERE username='phimapi_official' LIMIT 1");
     const creatorId = creator.rows[0]?.id;
     if (!creatorId) throw new Error("Không khởi tạo được tài khoản nguồn PhimAPI.");
 
@@ -98,7 +99,7 @@ export async function syncPhimApiFeed(force = false) {
               if (seen.has(number)) continue;
               seen.add(number);
               const description = (title + " · " + episodeName + " · Hoạt hình Trung Quốc").slice(0, 500);
-              const result = await db.query(
+              const result = await client.query(
                 "INSERT INTO videos(creator_id,description,music,phimapi_slug,phimapi_episode,phimapi_episode_name,phimapi_server_name,phimapi_cover_url,created_at) VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$8,NOW() - (($9::int - $5::int) * INTERVAL '1 second') - ($10::int * INTERVAL '1 minute')) ON CONFLICT DO NOTHING RETURNING id",
                 [creatorId, description, "PhimAPI · " + title, item.slug, number, episodeName, serverName, cover, Math.max(1, (movies.length - offset - batchIndex) * 100), offset + batchIndex]
               );
@@ -111,12 +112,13 @@ export async function syncPhimApiFeed(force = false) {
       }));
     }
 
-    await db.query(
+    await client.query(
       "INSERT INTO source_sync_state(source,synced_at) VALUES('phimapi_china_animation',NOW()) ON CONFLICT(source) DO UPDATE SET synced_at=NOW()"
     );
     globalThis.phimApiSyncAt = Date.now();
     console.info("phimapi/feed synced", { movies: movies.length, imported });
   } finally {
-    await db.query("SELECT pg_advisory_unlock(83420261203)");
+    try { await client.query("SELECT pg_advisory_unlock(83420261203)"); }
+    finally { client.release(); }
   }
 }
