@@ -52,9 +52,11 @@ export async function syncPhimApiFeed(force = false) {
   await ensureDatabase();
   const db = getPool();
   const client = await db.connect();
-  const lock = await client.query("SELECT pg_try_advisory_lock(83420261203) AS locked");
-  if (!lock.rows[0]?.locked) { client.release(); return; }
+  let locked = false;
   try {
+    const lock = await client.query("SELECT pg_try_advisory_lock(83420261203) AS locked");
+    locked = Boolean(lock.rows[0]?.locked);
+    if (!locked) return;
     const now = Date.now();
     if (!force && globalThis.phimApiSyncAt && now - globalThis.phimApiSyncAt < SYNC_INTERVAL_MS) return;
     const state = await client.query("SELECT synced_at FROM source_sync_state WHERE source='phimapi_china_animation' LIMIT 1");
@@ -118,7 +120,7 @@ export async function syncPhimApiFeed(force = false) {
     globalThis.phimApiSyncAt = Date.now();
     console.info("phimapi/feed synced", { movies: movies.length, imported });
   } finally {
-    try { await client.query("SELECT pg_advisory_unlock(83420261203)"); }
+    try { if (locked) await client.query("SELECT pg_advisory_unlock(83420261203)"); }
     finally { client.release(); }
   }
 }
