@@ -2,12 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { ensureDatabase, getPool } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import { getYouTubeId } from "@/lib/http";
+import { syncReelShortFeed } from "@/lib/reelshort-feed";
 
 export const runtime = "nodejs";
 
 export async function GET(request: NextRequest) {
   try {
     await ensureDatabase();
+    try { await syncReelShortFeed(); } catch (error) { console.error("videos/reelshort sync skipped", error); }
     const user = await getSessionUser();
     const feed = request.nextUrl.searchParams.get("feed");
     const sort = request.nextUrl.searchParams.get("sort");
@@ -17,7 +19,7 @@ export async function GET(request: NextRequest) {
     const order = sort === "popular" ? "v.view_count DESC, v.created_at DESC" : "v.created_at DESC";
     await getPool().query("INSERT INTO videos(videas_asset_id,creator_id,description,music) SELECT vu.videas_asset_id,vu.creator_id,LEFT(COALESCE(NULLIF(vu.description, ''),vu.name,vu.filename),500),LEFT('Âm thanh gốc - @' || u.username,160) FROM videas_uploads vu JOIN users u ON u.id=vu.creator_id WHERE vu.status='ready' AND vu.videas_asset_id IS NOT NULL ON CONFLICT(videas_asset_id) DO NOTHING");
     const result = await getPool().query(
-      "SELECT v.id, v.youtube_id, v.videas_asset_id, v.description, v.music, v.view_count, v.created_at, u.id AS creator_id, u.username, u.avatar, " +
+      "SELECT v.id, v.youtube_id, v.videas_asset_id, v.reelshort_book_id, v.reelshort_episode, v.reelshort_chapter_id, v.reelshort_filtered_title, v.reelshort_cover_url, v.description, v.music, v.view_count, v.created_at, u.id AS creator_id, u.username, u.avatar, " +
       "(SELECT COUNT(*)::int FROM likes l WHERE l.video_id=v.id) AS likes, " +
       "(SELECT COUNT(*)::int FROM comments c WHERE c.video_id=v.id) AS comment_count, " +
       "EXISTS(SELECT 1 FROM likes l WHERE l.video_id=v.id AND l.user_id=$1::uuid) AS is_liked, " +
@@ -28,7 +30,7 @@ export async function GET(request: NextRequest) {
       values
     );
     return NextResponse.json({ videos: result.rows.map((v) => ({
-      id: v.id, creatorId: v.creator_id, ytId: v.youtube_id, videasAssetId: v.videas_asset_id, username: "@" + v.username, avatar: v.avatar,
+      id: v.id, creatorId: v.creator_id, ytId: v.youtube_id, videasAssetId: v.videas_asset_id, reelshortBookId: v.reelshort_book_id, reelshortEpisode: v.reelshort_episode, reelshortChapterId: v.reelshort_chapter_id, reelshortFilteredTitle: v.reelshort_filtered_title, reelshortCoverUrl: v.reelshort_cover_url, username: "@" + v.username, avatar: v.reelshort_cover_url || v.avatar,
       description: v.description, music: v.music, likes: Number(v.likes), isLiked: v.is_liked,
       isBookmarked: v.is_bookmarked, isFollowing: v.is_following, viewCount: Number(v.view_count),
       comments: (v.comments || []).map((c: any) => ({ user: c.username, text: c.text, time: new Date(c.created_at).toLocaleString("vi-VN") }))
