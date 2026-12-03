@@ -59,6 +59,8 @@ export async function ensureDatabase() {
         "ALTER TABLE videos ADD COLUMN IF NOT EXISTS reelshort_chapter_id TEXT",
         "ALTER TABLE videos ADD COLUMN IF NOT EXISTS reelshort_filtered_title TEXT",
         "ALTER TABLE videos ADD COLUMN IF NOT EXISTS reelshort_cover_url TEXT",
+        "ALTER TABLE videos ADD COLUMN IF NOT EXISTS apishort_video_url TEXT",
+        "ALTER TABLE videos ADD COLUMN IF NOT EXISTS apishort_video_expires_at TIMESTAMPTZ",
         "CREATE UNIQUE INDEX IF NOT EXISTS videos_reelshort_episode_idx ON videos(reelshort_book_id,reelshort_episode) WHERE reelshort_book_id IS NOT NULL",
         "CREATE TABLE IF NOT EXISTS source_sync_state (source TEXT PRIMARY KEY, synced_at TIMESTAMPTZ NOT NULL DEFAULT NOW())",
         "CREATE INDEX IF NOT EXISTS videos_created_idx ON videos(created_at DESC)",
