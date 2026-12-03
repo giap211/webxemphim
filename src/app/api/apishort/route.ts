@@ -73,7 +73,7 @@ export async function GET(request: NextRequest) {
     if (!url) return NextResponse.json({ error: "APIShort chưa trả về đường dẫn phát cho tập này." }, { status: 502 });
     const parsed = new URL(url);
     if (parsed.protocol !== "https:") return NextResponse.json({ error: "Đường dẫn video không an toàn." }, { status: 502 });
-    const expiresAt = streamExpiryOf(selected || {});
+    const expiresAt = streamExpiryOf(selected || payload || {});
     await getPool().query(
       "UPDATE videos SET apishort_video_url=$5,apishort_video_expires_at=$6 WHERE reelshort_book_id=$1 AND reelshort_episode=$2 AND reelshort_chapter_id=$3 AND reelshort_filtered_title=$4",
       [bookId, episode, chapterId, platform, url, expiresAt]
