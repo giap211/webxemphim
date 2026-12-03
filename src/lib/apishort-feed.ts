@@ -24,10 +24,8 @@ function pick(item: Item, keys: string[]) {
   return undefined;
 }
 function hasVietnamese(item: Item) {
-  const keys = /(audio|dub|voice|subtitle|subtitles|caption|language|lang|locale)/i;
-  const values = Object.entries(item).filter(([k]) => keys.test(k)).map(([,v]) => typeof v === "string" ? v : JSON.stringify(v));
-  const text = values.join(" ").toLowerCase();
-  return /vietnamese|vietnam|tiếng việt|vietsub|vi-vn|(^|[\s"'=:,\[])vi([\s"'=:,\],]|$)/i.test(text);
+  const text = languageFields(item).map(entry => entry.value).join(" ").toLowerCase();
+  return /vietnamese|vietnam|tiếng việt|vietsub|vi-vn|(^|[\\s"'=:,\\[])vi([\\s"'=:,\\],]|$)/i.test(text);
 }
 async function api(path: string) {
   const key = process.env.APISHORT_API_KEY;
