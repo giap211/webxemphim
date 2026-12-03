@@ -60,6 +60,10 @@ export async function syncApiShortFeed(force = false) {
   globalThis.apiShortSyncAt = now;
   await ensureDatabase();
   const db = getPool();
+  const lockClient = await db.connect();
+  const lock = await lockClient.query("SELECT pg_try_advisory_lock(72420261203) AS locked");
+  if (!lock.rows[0]?.locked) { lockClient.release(); return; }
+  try {
   const state = await db.query("SELECT synced_at FROM source_sync_state WHERE source='apishort_vi_v3'");
   if (!force && state.rows[0] && now - new Date(state.rows[0].synced_at).getTime() < 12 * 60 * 60 * 1000) return;
   const user = await db.query("INSERT INTO users(username,avatar,bio) VALUES('apishort_vietnam','https://placehold.co/100x100/fe2c55/ffffff?text=VI','Phim ngắn có tiếng Việt từ APIShort') ON CONFLICT(username) DO UPDATE SET bio=EXCLUDED.bio RETURNING id");
@@ -95,4 +99,7 @@ export async function syncApiShortFeed(force = false) {
   }
   await db.query("INSERT INTO source_sync_state(source,synced_at) VALUES('apishort_vi_v3',NOW()) ON CONFLICT(source) DO UPDATE SET synced_at=NOW()");
   console.info("APIShort Vietnamese feed synced", { inserted, syncKey: "apishort_vi_v3" });
+  } finally {
+    try { await lockClient.query("SELECT pg_advisory_unlock(72420261203)"); } finally { lockClient.release(); }
+  }
 }
