@@ -28,8 +28,8 @@ function pick(item: Item, keys: string[]) {
 function hasVietnamese(item: Item) {
   const metadata = languageFields(item).map(entry => entry.value).join(" ").toLowerCase();
   const text = [titleOf(item), item.description, item.desc, item.intro, item.synopsis].filter(Boolean).join(" ").toLowerCase();
-  const explicitVietnamese = /lồng\\s*tiếng|viet\\s*sub|vietsub|phụ\\s*đề.{0,18}việt|sub.{0,12}việt/i.test(text);
-  return explicitVietnamese || /vietnamese|vietnam|tiếng việt|vietsub|vi-vn|(^|[\\s"'=:,\\[])vi([\\s"'=:,\\],]|$)/i.test(metadata);
+  const explicitVietnamese = /lồng\s*tiếng|viet\s*sub|vietsub|phụ\s*đề.{0,18}việt|sub.{0,12}việt/i.test(text);
+  return explicitVietnamese || /vietnamese|vietnam|tiếng việt|vietsub|vi-vn|(^|[\s"'=:,\[])vi([\s"'=:,\],]|$)/i.test(metadata);
 }
 async function api(path: string) {
   const key = process.env.APISHORT_API_KEY;
@@ -64,7 +64,7 @@ export async function syncApiShortFeed(force = false) {
   const lock = await lockClient.query("SELECT pg_try_advisory_lock(72420261203) AS locked");
   if (!lock.rows[0]?.locked) { lockClient.release(); return; }
   try {
-  const state = await db.query("SELECT synced_at FROM source_sync_state WHERE source='apishort_vi_v3'");
+  const state = await db.query("SELECT synced_at FROM source_sync_state WHERE source='apishort_vi_v4'");
   if (!force && state.rows[0] && now - new Date(state.rows[0].synced_at).getTime() < 12 * 60 * 60 * 1000) return;
   const user = await db.query("INSERT INTO users(username,avatar,bio) VALUES('apishort_vietnam','https://placehold.co/100x100/fe2c55/ffffff?text=VI','Phim ngắn có tiếng Việt từ APIShort') ON CONFLICT(username) DO UPDATE SET bio=EXCLUDED.bio RETURNING id");
   const creatorId = user.rows[0].id;
@@ -97,8 +97,8 @@ export async function syncApiShortFeed(force = false) {
       }
     } catch (error) { console.error("apishort catalog", source.platform, error); }
   }
-  await db.query("INSERT INTO source_sync_state(source,synced_at) VALUES('apishort_vi_v3',NOW()) ON CONFLICT(source) DO UPDATE SET synced_at=NOW()");
-  console.info("APIShort Vietnamese feed synced", { inserted, syncKey: "apishort_vi_v3" });
+  await db.query("INSERT INTO source_sync_state(source,synced_at) VALUES('apishort_vi_v4',NOW()) ON CONFLICT(source) DO UPDATE SET synced_at=NOW()");
+  console.info("APIShort Vietnamese feed synced", { inserted, syncKey: "apishort_vi_v4" });
   } finally {
     try { await lockClient.query("SELECT pg_advisory_unlock(72420261203)"); } finally { lockClient.release(); }
   }
