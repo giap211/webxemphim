@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { ensureDatabase, getPool } from "@/lib/db";
 
 export const runtime = "nodejs";
-export const maxDuration = 30;
 const API_ROOT = (process.env.REELSHORT_API_BASE_URL || "https://reelshort.dramaview.web.id/api/v1/reelshort").replace(/\/+$/, "");
 type Book = { book_id?: string; book_title?: string; filtered_title?: string; book_pic?: string; special_desc?: string; chapter_count?: number };
 type Episode = { episode?: number; chapter_id?: string; chapter_name?: string };
@@ -22,7 +21,7 @@ async function saveBooks(books: Book[], shelf: string) {
   for (const book of books) {
     if (!book.book_id || !book.filtered_title || !book.book_title) continue;
     await getPool().query(
-      "INSERT INTO reelshort_books(book_id,filtered_title,book_title,book_pic,special_desc,chapter_count,shelf_name,synced_at) VALUES($1,$2,$3,$4,$5,$6,$7,NOW()) ON CONFLICT(book_id) DO UPDATE SET filtered_title=EXCLUDED.filtered_title,book_title=EXCLUDED.book_title,book_pic=EXCLUDED.book_pic,special_desc=EXCLUDED.special_desc,chapter_count=EXCLUDED.chapter_count,shelf_name=EXCLUDED.shelf_name,synced_at=NOW()",
+      "INSERT INTO reelshort_books(book_id,filtered_title,book_title,book_pic,special_desc,chapter_count,shelf_name,synced_at) VALUES($1,$2,$3,$4,$5,$6,$7,NOW()) ON CONFLICT(book_id) DO UPDATE SET filtered_title=EXCLUDED.filtered_title,book_title=EXCLUDED.book_title,book_pic=EXCLUDED.book_pic,special_desc=EXCLUDED.special_desc,chapter_count=EXCLUDED.chapter_count,shelf_name=CASE WHEN EXCLUDED.shelf_name='search' THEN reelshort_books.shelf_name ELSE EXCLUDED.shelf_name END,synced_at=NOW()",
       [book.book_id, book.filtered_title, book.book_title, book.book_pic || null, book.special_desc || null, Number(book.chapter_count || 0), shelf],
     );
   }
