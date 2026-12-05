@@ -56,7 +56,8 @@ function keyedMetadata(value: any, pattern: RegExp, out: string[] = [], depth = 
   if (depth > 5 || value == null || typeof value !== "object") return out;
   for (const [key, child] of Object.entries(value)) {
     if (pattern.test(key)) {
-      if (typeof child === "string" || typeof child === "number" || typeof child === "boolean") out.push(String(child));
+      if (typeof child === "string" || typeof child === "number") out.push(String(child));
+      else if (typeof child === "boolean" && child) out.push(key);
       else if (Array.isArray(child)) out.push(child.map(String).join(" "));
     }
     if (child && typeof child === "object") keyedMetadata(child, pattern, out, depth + 1);
@@ -65,10 +66,10 @@ function keyedMetadata(value: any, pattern: RegExp, out: string[] = [], depth = 
 }
 function isChineseAiAnimation(item: Item) {
   const country = keyedMetadata(item, /(country|country.?code|area|region|origin|nationality|production.?country)/i).join(" ").toLowerCase();
-  const china = /中国|china|mainland|zh-cn|\\bcn\\b/.test(country);
+  const china = /中国|china|mainland|zh-cn|\bcn\b/.test(country);
   const aiMeta = keyedMetadata(item, /(ai|aigc|artificial|generated|generation|animation.?type|content.?type|production.?type|genre|category|tag)/i).join(" ");
   const text = [titleOf(item), item.description, item.desc, item.intro, item.synopsis].filter(Boolean).join(" ");
-  const ai = /\\bai\\b|aigc|人工智能|ai动画|ai动漫|ai生成|ai制作|生成式|ai-generated|ai generated|made with ai/i.test(aiMeta + " " + text);
+  const ai = /\bai\b|aigc|人工智能|ai动画|ai动漫|ai生成|ai制作|生成式|ai-generated|ai generated|made with ai/i.test(aiMeta + " " + text);
   return china && ai;
 }
 function streamUrlOf(value: any, depth = 0): string {

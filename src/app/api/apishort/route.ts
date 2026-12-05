@@ -66,7 +66,7 @@ export async function GET(request: NextRequest) {
     const payload = await requestApi(paths[platform]);
     const items = flatten(payload);
     const selected = items.find(item => {
-      const n = Number(item.episode ?? item.episodeNo ?? item.episode_no ?? item.chapter ?? item.chapterNo ?? item.number);
+      const n = Number(item.episode ?? item.episodeNo ?? item.episode_no ?? item.chapter ?? item.chapterNo ?? item.ep ?? item.ep_no ?? item.number);
       const id = String(item.chapterId ?? item.chapter_id ?? item.episodeId ?? item.episode_id ?? item.id ?? item.vid ?? "");
       return n === episode || id === chapterId;
     });
