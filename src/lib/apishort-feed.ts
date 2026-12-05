@@ -108,7 +108,7 @@ export async function syncApiShortFeed(force = false) {
       const rawItems = Array.isArray(payload?.items) ? payload.items : [];
       const catalogItems = rawItems.filter((item: Item) => item && idOf(item) && titleOf(item));
       catalogCount = catalogItems.length;
-      const candidates = Array.from(new Map(catalogItems.map((item: Item) => [idOf(item), item])).values()).slice(0, 4);
+      const candidates: Item[] = Array.from(new Map<string, Item>(catalogItems.map((item: Item) => [idOf(item), item] as [string, Item])).values()).slice(0, 4);
       selectedCount = candidates.length;
       for (const drama of candidates) {
         if (budget.used >= 5 || rateLimited) break;
