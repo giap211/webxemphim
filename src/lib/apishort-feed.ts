@@ -98,8 +98,10 @@ export async function syncApiShortFeed(force = false) {
   const lock = await lockClient.query("SELECT pg_try_advisory_lock(72420261203) AS locked");
   if (!lock.rows[0]?.locked) { lockClient.release(); return; }
   try {
-    const state = await db.query("SELECT synced_at FROM source_sync_state WHERE source='apishort_chinese_animation_v2'");
-    if (!force && state.rows[0] && now - new Date(state.rows[0].synced_at).getTime() < 12 * 60 * 60 * 1000) return;
+    const state = await db.query("SELECT synced_at FROM source_sync_state WHERE source='apishort_drama_anime_v3'");
+    // One catalog sync per 30 minutes. Empty/error syncs are also retried
+    // after 30 minutes; the state key is identical for read and write.
+    if (!force && state.rows[0] && now - new Date(state.rows[0].synced_at).getTime() < 30 * 60 * 1000) return;
     const user = await db.query("INSERT INTO users(username,avatar,bio) VALUES('apishort_ai_cn','https://placehold.co/100x100/fe2c55/ffffff?text=AI','Hoạt hình Trung Quốc · APIShort') ON CONFLICT(username) DO UPDATE SET bio=EXCLUDED.bio RETURNING id");
     const creatorId = user.rows[0].id;
     let inserted = 0;
@@ -154,11 +156,15 @@ export async function syncApiShortFeed(force = false) {
       console.error("apishort DramaWave anime catalog", error);
       if (String(error).includes("429")) rateLimited = true;
     }
-    await db.query("INSERT INTO source_sync_state(source,synced_at) VALUES('apishort_ai_cn_vi_v2',NOW()) ON CONFLICT(source) DO UPDATE SET synced_at=NOW()");
-    console.info("APIShort Chinese animation feed synced", {
+    await db.query(
+      "INSERT INTO source_sync_state(source,synced_at) VALUES('apishort_drama_anime_v3', CASE WHEN $1::boolean THEN NOW() ELSE NOW() - INTERVAL '29 minutes' END) ON CONFLICT(source) DO UPDATE SET synced_at=EXCLUDED.synced_at",
+      [selectedCount > 0 && episodeCount > 0]
+    );
+    console.info("APIShort DramaWave Anime sync result", {
       inserted, catalogCandidates: catalogCount, selectedDramas: selectedCount,
       episodesFound: episodeCount, apiRequests: budget.used, apiRequestLimit: 5,
-      source: SOURCE.catalog, filter: "anime + China origin metadata", rateLimited
+      source: SOURCE.catalog, language: "vi", rateLimited,
+      outcome: episodeCount > 0 ? "episodes-found" : "empty-or-error"
     });
   } finally {
     try { await lockClient.query("SELECT pg_advisory_unlock(72420261203)"); } finally { lockClient.release(); }
