@@ -29,7 +29,7 @@ export async function GET(request: NextRequest) {
       "EXISTS(SELECT 1 FROM bookmarks b WHERE b.video_id=v.id AND b.user_id=$1::uuid) AS is_bookmarked, " +
       "EXISTS(SELECT 1 FROM follows f WHERE f.following_id=v.creator_id AND f.follower_id=$1::uuid) AS is_following, " +
       "COALESCE((SELECT json_agg(x ORDER BY x.created_at DESC) FROM (SELECT c.body AS text,cu.username AS username,c.created_at FROM comments c JOIN users cu ON cu.id=c.user_id WHERE c.video_id=v.id ORDER BY c.created_at DESC LIMIT 50) x),'[]'::json) AS comments " +
-      "FROM videos v JOIN users u ON u.id=v.creator_id WHERE u.username <> 'phimapi_official' " + followingFilter + " " + bookFilter + " " + oneMovieFilter + " ORDER BY " + order + " LIMIT $2::int",
+      "FROM videos v JOIN users u ON u.id=v.creator_id WHERE u.username <> 'phimapi_official' AND u.username <> 'apishort_vietnam' " + followingFilter + " " + bookFilter + " " + oneMovieFilter + " ORDER BY " + order + " LIMIT $2::int",
       values
     );
     return NextResponse.json({ videos: result.rows.map((v) => ({

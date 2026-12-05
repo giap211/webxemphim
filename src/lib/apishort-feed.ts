@@ -4,11 +4,11 @@ type Item = Record<string, any>;
 declare global { var apiShortSyncAt: number | undefined; }
 
 const ROOT = "https://apishort.com/v1";
-const SOURCES = [
-  { platform: "shortmax", catalog: "/shortmax/api/v1/new?lang=vi&page=1", episodes: (id: string) => `/shortmax/api/v1/alleps/${encodeURIComponent(id)}?lang=vi` },
-  { platform: "shortmax", catalog: "/shortmax/api/v1/popular?lang=vi&page=1", episodes: (id: string) => `/shortmax/api/v1/alleps/${encodeURIComponent(id)}?lang=vi` },
-  { platform: "shortmax", catalog: "/shortmax/api/v1/hot?lang=vi&page=1", episodes: (id: string) => `/shortmax/api/v1/alleps/${encodeURIComponent(id)}?lang=vi` },
-];
+const SOURCE = {
+  platform: "dramawave",
+  catalog: "/dramawave/api/anime?lang=vi&next=1",
+  detail: (id: string) => `/dramawave/api/drama/${encodeURIComponent(id)}?lang=vi`,
+};
 
 function flatten(value: any, out: Item[] = [], depth = 0): Item[] {
   if (depth > 5 || value == null) return out;
@@ -38,10 +38,10 @@ async function api(path: string, budget: { used: number }) {
   if (!response.ok) throw new Error("APIShort HTTP " + response.status);
   return data;
 }
-function idOf(item: Item) { return String(pick(item, ["bookId","book_id","dramaId","drama_id","series_id","seriesId","id","vid","video_id"]) ?? ""); }
-function titleOf(item: Item) { return String(pick(item, ["bookTitle","book_title","title","name","drama_name","series_name"]) ?? ""); }
+function idOf(item: Item) { return String(pick(item, ["bookId","book_id","dramaId","drama_id","series_id","seriesId","drama_id","id","vid","video_id"]) ?? ""); }
+function titleOf(item: Item) { return String(pick(item, ["bookTitle","book_title","title","name","drama_name","drama_title","series_name"]) ?? ""); }
 function coverOf(item: Item) { return String(pick(item, ["bookPic","book_pic","cover","cover_url","coverUrl","poster","poster_url","thumbnail","image"]) ?? ""); }
-function episodeNo(item: Item, fallback: number) { const n = Number(pick(item, ["episode","episodeNo","episode_no","chapter","chapterNo","chapter_no","index","number"]) ?? fallback); return Number.isInteger(n) && n > 0 ? n : fallback; }
+function episodeNo(item: Item, fallback: number) { const n = Number(pick(item, ["episode","episodeNo","episode_no","chapter","chapterNo","chapter_no","ep","ep_no","index","number"]) ?? fallback); return Number.isInteger(n) && n > 0 ? n : fallback; }
 function languageFields(value: any, out: Array<{key:string;value:string}> = [], depth = 0) {
   if (depth > 4 || value == null || typeof value !== "object") return out;
   for (const [key, child] of Object.entries(value)) {
@@ -51,6 +51,25 @@ function languageFields(value: any, out: Array<{key:string;value:string}> = [], 
     if (child && typeof child === "object") languageFields(child, out, depth + 1);
   }
   return out.slice(0, 20);
+}
+function keyedMetadata(value: any, pattern: RegExp, out: string[] = [], depth = 0): string[] {
+  if (depth > 5 || value == null || typeof value !== "object") return out;
+  for (const [key, child] of Object.entries(value)) {
+    if (pattern.test(key)) {
+      if (typeof child === "string" || typeof child === "number" || typeof child === "boolean") out.push(String(child));
+      else if (Array.isArray(child)) out.push(child.map(String).join(" "));
+    }
+    if (child && typeof child === "object") keyedMetadata(child, pattern, out, depth + 1);
+  }
+  return out;
+}
+function isChineseAiAnimation(item: Item) {
+  const country = keyedMetadata(item, /(country|country.?code|area|region|origin|nationality|production.?country)/i).join(" ").toLowerCase();
+  const china = /中国|china|mainland|zh-cn|\\bcn\\b/.test(country);
+  const aiMeta = keyedMetadata(item, /(ai|aigc|artificial|generated|generation|animation.?type|content.?type|production.?type|genre|category|tag)/i).join(" ");
+  const text = [titleOf(item), item.description, item.desc, item.intro, item.synopsis].filter(Boolean).join(" ");
+  const ai = /\\bai\\b|aigc|人工智能|ai动画|ai动漫|ai生成|ai制作|生成式|ai-generated|ai generated|made with ai/i.test(aiMeta + " " + text);
+  return china && ai;
 }
 function streamUrlOf(value: any, depth = 0): string {
   if (depth > 7 || value == null) return "";
@@ -85,54 +104,59 @@ export async function syncApiShortFeed(force = false) {
   const lock = await lockClient.query("SELECT pg_try_advisory_lock(72420261203) AS locked");
   if (!lock.rows[0]?.locked) { lockClient.release(); return; }
   try {
-  const state = await db.query("SELECT synced_at FROM source_sync_state WHERE source='apishort_vi_v6'");
-  if (!force && state.rows[0] && now - new Date(state.rows[0].synced_at).getTime() < 12 * 60 * 60 * 1000) return;
-  const user = await db.query("INSERT INTO users(username,avatar,bio) VALUES('apishort_vietnam','https://placehold.co/100x100/fe2c55/ffffff?text=VI','Phim ngắn có tiếng Việt từ APIShort') ON CONFLICT(username) DO UPDATE SET bio=EXCLUDED.bio RETURNING id");
-  const creatorId = user.rows[0].id;
-  let inserted = 0;
-  let rateLimited = false;
-  const budget = { used: 0 };
-  // Rotate New / Popular / Hot between 12-hour sync windows.
-  const sourceIndex = Math.floor(now / (12 * 60 * 60 * 1000)) % SOURCES.length;
-  const source = SOURCES[sourceIndex];
-  try {
-    // One catalog request plus at most four episode-detail requests = five total.
-    const payload = await api(source.catalog, budget);
-    const candidates = flatten(payload)
-      .filter(item => idOf(item) && titleOf(item) && hasVietnamese(item))
-      .slice(0, 4);
-    for (const drama of candidates) {
-      if (budget.used >= 5 || rateLimited) break;
-      const dramaId = idOf(drama);
-      const poster = coverOf(drama);
-      try {
-        const epPayload = await api(source.episodes(dramaId), budget);
-        const episodes = flatten(epPayload).filter(item => hasVietnamese(item) || hasVietnamese(drama)).slice(0, 30);
-        let fallback = 0;
-        for (const ep of episodes) {
-          fallback++;
-          const number = episodeNo(ep, fallback);
-          const chapterId = String(pick(ep, ["chapterId","chapter_id","episodeId","episode_id","id","vid"]) ?? number);
-          const desc = (titleOf(drama) + " · Tập " + number + (pick(drama, ["description","desc","intro","synopsis"]) ? " — " + String(pick(drama, ["description","desc","intro","synopsis"])) : "")).slice(0, 500);
-          const videoUrl = streamUrlOf(ep);
-          const expiresAt = videoUrl ? streamExpiryOf(ep) : null;
-          const result = await db.query(
-            "INSERT INTO videos(creator_id,description,music,reelshort_book_id,reelshort_episode,reelshort_chapter_id,reelshort_filtered_title,reelshort_cover_url,apishort_video_url,apishort_video_expires_at,created_at) VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$8,$9,$10,NOW() - (($11::int - $5::int) * INTERVAL '1 second')) ON CONFLICT (reelshort_book_id,reelshort_episode) WHERE reelshort_book_id IS NOT NULL DO UPDATE SET apishort_video_url=COALESCE(EXCLUDED.apishort_video_url,videos.apishort_video_url),apishort_video_expires_at=COALESCE(EXCLUDED.apishort_video_expires_at,videos.apishort_video_expires_at) RETURNING id",
-            [creatorId, desc, "APIShort · " + source.platform + " · Tiếng Việt", dramaId, number, chapterId, source.platform, poster || null, videoUrl || null, expiresAt, number]
-          );
-          inserted += result.rowCount || 0;
+    const state = await db.query("SELECT synced_at FROM source_sync_state WHERE source='apishort_ai_cn_vi_v1'");
+    if (!force && state.rows[0] && now - new Date(state.rows[0].synced_at).getTime() < 12 * 60 * 60 * 1000) return;
+    const user = await db.query("INSERT INTO users(username,avatar,bio) VALUES('apishort_ai_cn','https://placehold.co/100x100/fe2c55/ffffff?text=AI','Hoạt hình AI Trung Quốc · APIShort') ON CONFLICT(username) DO UPDATE SET bio=EXCLUDED.bio RETURNING id");
+    const creatorId = user.rows[0].id;
+    let inserted = 0;
+    let rateLimited = false;
+    const budget = { used: 0 };
+    try {
+      // One Anime catalog call plus at most four DramaWave detail calls.
+      const payload = await api(SOURCE.catalog, budget);
+      const candidates = flatten(payload)
+        .filter(item => idOf(item) && titleOf(item) && isChineseAiAnimation(item) && hasVietnamese(item))
+        .slice(0, 4);
+      for (const drama of candidates) {
+        if (budget.used >= 5 || rateLimited) break;
+        const dramaId = idOf(drama);
+        const poster = coverOf(drama);
+        try {
+          const detailPayload = await api(SOURCE.detail(dramaId), budget);
+          const episodes = flatten(detailPayload).filter(item => {
+            const episodeId = pick(item, ["chapterId","chapter_id","episodeId","episode_id","id","vid"]);
+            const episodeNumber = pick(item, ["episode","episodeNo","episode_no","chapter","chapterNo","chapter_no","ep","ep_no","number"]);
+            return !!episodeId && (episodeNumber !== undefined || !!streamUrlOf(item));
+          }).filter(item => hasVietnamese(item) || hasVietnamese(drama)).slice(0, 30);
+          let fallback = 0;
+          for (const ep of episodes) {
+            fallback++;
+            const number = episodeNo(ep, fallback);
+            const chapterId = String(pick(ep, ["chapterId","chapter_id","episodeId","episode_id","id","vid"]) ?? number);
+            const desc = (titleOf(drama) + " · Tập " + number).slice(0, 500);
+            const videoUrl = streamUrlOf(ep);
+            const expiresAt = videoUrl ? streamExpiryOf(ep) : null;
+            const result = await db.query(
+              "INSERT INTO videos(creator_id,description,music,reelshort_book_id,reelshort_episode,reelshort_chapter_id,reelshort_filtered_title,reelshort_cover_url,apishort_video_url,apishort_video_expires_at,created_at) VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$8,$9,$10,NOW() - (($11::int - $5::int) * INTERVAL '1 second')) ON CONFLICT (reelshort_book_id,reelshort_episode) WHERE reelshort_book_id IS NOT NULL DO UPDATE SET apishort_video_url=COALESCE(EXCLUDED.apishort_video_url,videos.apishort_video_url),apishort_video_expires_at=COALESCE(EXCLUDED.apishort_video_expires_at,videos.apishort_video_expires_at) RETURNING id",
+              [creatorId, desc, "APIShort · DramaWave · Hoạt hình AI Trung Quốc · Tiếng Việt", dramaId, number, chapterId, SOURCE.platform, poster || null, videoUrl || null, expiresAt, number]
+            );
+            inserted += result.rowCount || 0;
+          }
+        } catch (error) {
+          console.error("apishort DramaWave detail", dramaId, error);
+          if (String(error).includes("429")) rateLimited = true;
         }
-      } catch (error) {
-        console.error("apishort episodes", source.platform, dramaId, error);
-        if (String(error).includes("429")) rateLimited = true;
       }
+    } catch (error) {
+      console.error("apishort DramaWave anime catalog", error);
+      if (String(error).includes("429")) rateLimited = true;
     }
-  } catch (error) {
-    console.error("apishort catalog", source.platform, error);
-    if (String(error).includes("429")) rateLimited = true;
-  }
-  await db.query("INSERT INTO source_sync_state(source,synced_at) VALUES('apishort_vi_v6',NOW()) ON CONFLICT(source) DO UPDATE SET synced_at=NOW()");
-  console.info("APIShort Vietnamese feed synced", { inserted, apiRequests: budget.used, apiRequestLimit: 5, source: source.catalog, cachedStreams: true, rateLimited });
+    await db.query("INSERT INTO source_sync_state(source,synced_at) VALUES('apishort_ai_cn_vi_v1',NOW()) ON CONFLICT(source) DO UPDATE SET synced_at=NOW()");
+    console.info("APIShort Chinese AI animation feed synced", {
+      inserted, apiRequests: budget.used, apiRequestLimit: 5,
+      source: SOURCE.catalog, countryAndAiMetadataRequired: true,
+      vietnameseMetadataRequired: true, rateLimited
+    });
   } finally {
     try { await lockClient.query("SELECT pg_advisory_unlock(72420261203)"); } finally { lockClient.release(); }
   }
