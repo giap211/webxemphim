@@ -28,7 +28,9 @@ function hasVietnamese(item: Item) {
   const explicitVietnamese = /lồng\s*tiếng|viet\s*sub|vietsub|phụ\s*đề.{0,18}việt|sub.{0,12}việt/i.test(text);
   return explicitVietnamese || /vietnamese|vietnam|tiếng việt|vietsub|vi-vn|(^|[\s"'=:,\[])vi([\s"'=:,\],]|$)/i.test(metadata);
 }
-async function api(path: string) {
+async function api(path: string, budget: { used: number }) {
+  if (budget.used >= 5) throw new Error("APIShort request budget exhausted (5 per sync).");
+  budget.used += 1;
   const key = process.env.APISHORT_API_KEY;
   if (!key) throw new Error("Thiếu APISHORT_API_KEY trên môi trường máy chủ.");
   const response = await fetch(ROOT + path, { headers: { "X-API-Key": key, Accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(18000) });
@@ -83,47 +85,54 @@ export async function syncApiShortFeed(force = false) {
   const lock = await lockClient.query("SELECT pg_try_advisory_lock(72420261203) AS locked");
   if (!lock.rows[0]?.locked) { lockClient.release(); return; }
   try {
-  const state = await db.query("SELECT synced_at FROM source_sync_state WHERE source='apishort_vi_v5'");
+  const state = await db.query("SELECT synced_at FROM source_sync_state WHERE source='apishort_vi_v6'");
   if (!force && state.rows[0] && now - new Date(state.rows[0].synced_at).getTime() < 12 * 60 * 60 * 1000) return;
   const user = await db.query("INSERT INTO users(username,avatar,bio) VALUES('apishort_vietnam','https://placehold.co/100x100/fe2c55/ffffff?text=VI','Phim ngắn có tiếng Việt từ APIShort') ON CONFLICT(username) DO UPDATE SET bio=EXCLUDED.bio RETURNING id");
   const creatorId = user.rows[0].id;
   let inserted = 0;
   let rateLimited = false;
-  const seenDramaIds = new Set<string>();
-  for (const source of SOURCES) {
-    try {
-      const payload = await api(source.catalog);
-      const allCandidates = flatten(payload).filter(item => idOf(item) && titleOf(item));
-      const candidates = allCandidates.filter(item => hasVietnamese(item) && !seenDramaIds.has(idOf(item))).slice(0, 3);
-      for (const drama of candidates) seenDramaIds.add(idOf(drama));
-      for (const drama of candidates) {
-        const dramaId = idOf(drama);
-        const poster = coverOf(drama);
-        try {
-          const epPayload = await api(source.episodes(dramaId));
-          const episodes = flatten(epPayload).filter(item => hasVietnamese(item) || hasVietnamese(drama)).slice(0, 30);
-          let fallback = 0;
-          for (const ep of episodes) {
-            fallback++;
-            const number = episodeNo(ep, fallback);
-            const chapterId = String(pick(ep, ["chapterId","chapter_id","episodeId","episode_id","id","vid"]) ?? number);
-            const desc = (titleOf(drama) + " · Tập " + number + (pick(drama, ["description","desc","intro","synopsis"]) ? " — " + String(pick(drama, ["description","desc","intro","synopsis"])) : "")).slice(0, 500);
-            const videoUrl = streamUrlOf(ep);
-            const expiresAt = videoUrl ? streamExpiryOf(ep) : null;
-            const result = await db.query(
-              "INSERT INTO videos(creator_id,description,music,reelshort_book_id,reelshort_episode,reelshort_chapter_id,reelshort_filtered_title,reelshort_cover_url,apishort_video_url,apishort_video_expires_at,created_at) VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$8,$9,$10,NOW() - (($11::int - $5::int) * INTERVAL '1 second')) ON CONFLICT (reelshort_book_id,reelshort_episode) WHERE reelshort_book_id IS NOT NULL DO UPDATE SET apishort_video_url=COALESCE(EXCLUDED.apishort_video_url,videos.apishort_video_url),apishort_video_expires_at=COALESCE(EXCLUDED.apishort_video_expires_at,videos.apishort_video_expires_at) RETURNING id",
-              [creatorId, desc, "APIShort · " + source.platform + " · Tiếng Việt", dramaId, number, chapterId, source.platform, poster || null, videoUrl || null, expiresAt, number]
-            );
-            inserted += result.rowCount || 0;
-          }
-        } catch (error) { console.error("apishort episodes", source.platform, dramaId, error); if (String(error).includes("429")) rateLimited = true; }
-        if (rateLimited) break;
+  const budget = { used: 0 };
+  // Rotate New / Popular / Hot between 12-hour sync windows.
+  const sourceIndex = Math.floor(now / (12 * 60 * 60 * 1000)) % SOURCES.length;
+  const source = SOURCES[sourceIndex];
+  try {
+    // One catalog request plus at most four episode-detail requests = five total.
+    const payload = await api(source.catalog, budget);
+    const candidates = flatten(payload)
+      .filter(item => idOf(item) && titleOf(item) && hasVietnamese(item))
+      .slice(0, 4);
+    for (const drama of candidates) {
+      if (budget.used >= 5 || rateLimited) break;
+      const dramaId = idOf(drama);
+      const poster = coverOf(drama);
+      try {
+        const epPayload = await api(source.episodes(dramaId), budget);
+        const episodes = flatten(epPayload).filter(item => hasVietnamese(item) || hasVietnamese(drama)).slice(0, 30);
+        let fallback = 0;
+        for (const ep of episodes) {
+          fallback++;
+          const number = episodeNo(ep, fallback);
+          const chapterId = String(pick(ep, ["chapterId","chapter_id","episodeId","episode_id","id","vid"]) ?? number);
+          const desc = (titleOf(drama) + " · Tập " + number + (pick(drama, ["description","desc","intro","synopsis"]) ? " — " + String(pick(drama, ["description","desc","intro","synopsis"])) : "")).slice(0, 500);
+          const videoUrl = streamUrlOf(ep);
+          const expiresAt = videoUrl ? streamExpiryOf(ep) : null;
+          const result = await db.query(
+            "INSERT INTO videos(creator_id,description,music,reelshort_book_id,reelshort_episode,reelshort_chapter_id,reelshort_filtered_title,reelshort_cover_url,apishort_video_url,apishort_video_expires_at,created_at) VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$8,$9,$10,NOW() - (($11::int - $5::int) * INTERVAL '1 second')) ON CONFLICT (reelshort_book_id,reelshort_episode) WHERE reelshort_book_id IS NOT NULL DO UPDATE SET apishort_video_url=COALESCE(EXCLUDED.apishort_video_url,videos.apishort_video_url),apishort_video_expires_at=COALESCE(EXCLUDED.apishort_video_expires_at,videos.apishort_video_expires_at) RETURNING id",
+            [creatorId, desc, "APIShort · " + source.platform + " · Tiếng Việt", dramaId, number, chapterId, source.platform, poster || null, videoUrl || null, expiresAt, number]
+          );
+          inserted += result.rowCount || 0;
+        }
+      } catch (error) {
+        console.error("apishort episodes", source.platform, dramaId, error);
+        if (String(error).includes("429")) rateLimited = true;
       }
-    } catch (error) { console.error("apishort catalog", source.platform, error); if (String(error).includes("429")) rateLimited = true; }
-    if (rateLimited) break;
+    }
+  } catch (error) {
+    console.error("apishort catalog", source.platform, error);
+    if (String(error).includes("429")) rateLimited = true;
   }
-  await db.query("INSERT INTO source_sync_state(source,synced_at) VALUES('apishort_vi_v5',NOW()) ON CONFLICT(source) DO UPDATE SET synced_at=NOW()");
-  console.info("APIShort Vietnamese feed synced", { inserted, cachedStreams: true, rateLimited });
+  await db.query("INSERT INTO source_sync_state(source,synced_at) VALUES('apishort_vi_v6',NOW()) ON CONFLICT(source) DO UPDATE SET synced_at=NOW()");
+  console.info("APIShort Vietnamese feed synced", { inserted, apiRequests: budget.used, apiRequestLimit: 5, source: source.catalog, cachedStreams: true, rateLimited });
   } finally {
     try { await lockClient.query("SELECT pg_advisory_unlock(72420261203)"); } finally { lockClient.release(); }
   }
