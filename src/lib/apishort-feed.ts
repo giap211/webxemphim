@@ -10,65 +10,54 @@ const SOURCE = {
 };
 
 function flatten(value: any, out: Item[] = [], depth = 0): Item[] {
-  if (depth > 5 || value == null) return out;
-  if (Array.isArray(value)) { for (const item of value) flatten(item, out, depth + 1); return out; }
+  if (depth > 6 || value == null) return out;
+  if (Array.isArray(value)) {
+    for (const item of value) flatten(item, out, depth + 1);
+    return out;
+  }
   if (typeof value !== "object") return out;
-  if (Object.keys(value).some(k => /^(id|vid|book.?id|drama.?id|series.?id|video.?id|episode.?id)$/i.test(k))) out.push(value);
-  for (const [key, child] of Object.entries(value)) if (typeof child === "object" && child !== null) flatten(child, out, depth + 1);
+  // DramaWave catalog uses { items: [{ playlet_id, name, cover, desc, episode_count }] }.
+  if (value.playlet_id || value.chapter_id || value.chapterId || value.episode_id || value.episodeId ||
+      value.video_id || value.videoId || value.vid || value.book_id || value.bookId ||
+      value.drama_id || value.dramaId || value.id) out.push(value);
+  for (const child of Object.values(value)) {
+    if (child && typeof child === "object") flatten(child, out, depth + 1);
+  }
   return out;
 }
 function pick(item: Item, keys: string[]) {
   for (const key of keys) if (item[key] !== undefined && item[key] !== null && item[key] !== "") return item[key];
   return undefined;
 }
-function hasVietnamese(item: Item) {
-  const metadata = languageFields(item).map(entry => entry.value).join(" ").toLowerCase();
-  const text = [titleOf(item), item.description, item.desc, item.intro, item.synopsis].filter(Boolean).join(" ").toLowerCase();
-  const explicitVietnamese = /lồng\s*tiếng|viet\s*sub|vietsub|phụ\s*đề.{0,18}việt|sub.{0,12}việt/i.test(text);
-  return explicitVietnamese || /vietnamese|vietnam|tiếng việt|vietsub|vi-vn|(^|[\s"'=:,\[])vi([\s"'=:,\],]|$)/i.test(metadata);
+function idOf(item: Item) {
+  return String(pick(item, ["playlet_id","playletId","bookId","book_id","dramaId","drama_id","series_id","seriesId","id","vid","video_id"]) ?? "");
+}
+function titleOf(item: Item) {
+  return String(pick(item, ["name","bookTitle","book_title","title","drama_name","drama_title","series_name"]) ?? "");
+}
+function coverOf(item: Item) {
+  return String(pick(item, ["cover","bookPic","book_pic","cover_url","coverUrl","poster","poster_url","thumbnail","image"]) ?? "");
+}
+function episodeNo(item: Item, fallback: number) {
+  const n = Number(pick(item, ["episode","episodeNo","episode_no","chapter","chapterNo","chapter_no","ep","ep_no","index","number","sort"]) ?? fallback);
+  return Number.isInteger(n) && n > 0 ? n : fallback;
 }
 async function api(path: string, budget: { used: number }) {
   if (budget.used >= 5) throw new Error("APIShort request budget exhausted (5 per sync).");
   budget.used += 1;
   const key = process.env.APISHORT_API_KEY;
   if (!key) throw new Error("Thiếu APISHORT_API_KEY trên môi trường máy chủ.");
-  const response = await fetch(ROOT + path, { headers: { "X-API-Key": key, Accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(18000) });
+  const response = await fetch(ROOT + path, {
+    headers: { "X-API-Key": key, Accept: "application/json" },
+    cache: "no-store",
+    signal: AbortSignal.timeout(18000),
+  });
   const data = await response.json().catch(() => null);
-  if (!response.ok) throw new Error("APIShort HTTP " + response.status);
+  if (!response.ok) throw new Error("APIShort HTTP " + response.status + ": " + JSON.stringify(data).slice(0, 300));
   return data;
 }
-function idOf(item: Item) { return String(pick(item, ["bookId","book_id","dramaId","drama_id","series_id","seriesId","drama_id","id","vid","video_id"]) ?? ""); }
-function titleOf(item: Item) { return String(pick(item, ["bookTitle","book_title","title","name","drama_name","drama_title","series_name"]) ?? ""); }
-function coverOf(item: Item) { return String(pick(item, ["bookPic","book_pic","cover","cover_url","coverUrl","poster","poster_url","thumbnail","image"]) ?? ""); }
-function episodeNo(item: Item, fallback: number) { const n = Number(pick(item, ["episode","episodeNo","episode_no","chapter","chapterNo","chapter_no","ep","ep_no","index","number"]) ?? fallback); return Number.isInteger(n) && n > 0 ? n : fallback; }
-function languageFields(value: any, out: Array<{key:string;value:string}> = [], depth = 0) {
-  if (depth > 4 || value == null || typeof value !== "object") return out;
-  for (const [key, child] of Object.entries(value)) {
-    if (/(audio|dub|voice|subtitle|caption|language|lang|locale)/i.test(key)) {
-      out.push({ key, value: typeof child === "string" ? child : JSON.stringify(child).slice(0, 180) });
-    }
-    if (child && typeof child === "object") languageFields(child, out, depth + 1);
-  }
-  return out.slice(0, 20);
-}
-function keyedMetadata(value: any, pattern: RegExp, out: string[] = [], depth = 0): string[] {
-  if (depth > 5 || value == null || typeof value !== "object") return out;
-  for (const [key, child] of Object.entries(value)) {
-    if (pattern.test(key)) {
-      if (typeof child === "string" || typeof child === "number") out.push(String(child));
-      else if (typeof child === "boolean" && child) out.push(key);
-      else if (Array.isArray(child)) out.push(child.map(String).join(" "));
-    }
-    if (child && typeof child === "object") keyedMetadata(child, pattern, out, depth + 1);
-  }
-  return out;
-}
-function isChineseAnimation(item: Item) {
-  const country = keyedMetadata(item, /(country|country.?code|area|region|origin|nationality|production.?country|language|lang)/i).join(" ").toLowerCase();
-  return /中国|china|mainland|zh-cn|chinese|中文|\bcn\b/.test(country);
-}
 function streamUrlOf(value: any, depth = 0): string {
-  if (depth > 7 || value == null) return "";
+  if (depth > 8 || value == null) return "";
   if (typeof value === "string") return /^https?:\/\//i.test(value) ? value : "";
   if (Array.isArray(value)) {
     for (const item of value) { const found = streamUrlOf(item, depth + 1); if (found) return found; }
@@ -76,8 +65,14 @@ function streamUrlOf(value: any, depth = 0): string {
   }
   if (typeof value !== "object") return "";
   const preferred = ["video_1080","video_720","video","video_url","videoUrl","play_url","playUrl","stream_url","streamUrl","url","src","video_480","hls_url","m3u8"];
-  for (const key of preferred) if (value[key] !== undefined) { const found = streamUrlOf(value[key], depth + 1); if (found) return found; }
-  for (const [key, child] of Object.entries(value)) if (/(video|play|stream|url|hls|file|link)/i.test(key)) { const found = streamUrlOf(child, depth + 1); if (found) return found; }
+  for (const key of preferred) if (value[key] !== undefined) {
+    const found = streamUrlOf(value[key], depth + 1);
+    if (found) return found;
+  }
+  for (const [key, child] of Object.entries(value)) if (/(video|play|stream|url|hls|file|link)/i.test(key)) {
+    const found = streamUrlOf(child, depth + 1);
+    if (found) return found;
+  }
   return "";
 }
 function streamExpiryOf(item: Item): Date {
@@ -98,9 +93,7 @@ export async function syncApiShortFeed(force = false) {
   const lock = await lockClient.query("SELECT pg_try_advisory_lock(72420261203) AS locked");
   if (!lock.rows[0]?.locked) { lockClient.release(); return; }
   try {
-    const state = await db.query("SELECT synced_at FROM source_sync_state WHERE source='apishort_drama_anime_v3'");
-    // One catalog sync per 30 minutes. Empty/error syncs are also retried
-    // after 30 minutes; the state key is identical for read and write.
+    const state = await db.query("SELECT synced_at FROM source_sync_state WHERE source='apishort_drama_anime_v4'");
     if (!force && state.rows[0] && now - new Date(state.rows[0].synced_at).getTime() < 30 * 60 * 1000) return;
     const user = await db.query("INSERT INTO users(username,avatar,bio) VALUES('apishort_ai_cn','https://placehold.co/100x100/fe2c55/ffffff?text=AI','Hoạt hình Trung Quốc · APIShort') ON CONFLICT(username) DO UPDATE SET bio=EXCLUDED.bio RETURNING id");
     const creatorId = user.rows[0].id;
@@ -111,15 +104,11 @@ export async function syncApiShortFeed(force = false) {
     let selectedCount = 0;
     let episodeCount = 0;
     try {
-      // One Anime catalog call plus at most four DramaWave detail calls.
       const payload = await api(SOURCE.catalog, budget);
-      const catalogItems = flatten(payload).filter(item => idOf(item) && titleOf(item));
+      const rawItems = Array.isArray(payload?.items) ? payload.items : [];
+      const catalogItems = rawItems.filter((item: Item) => item && idOf(item) && titleOf(item));
       catalogCount = catalogItems.length;
-      // Use the provider's dedicated Anime catalog as the only category filter.
-      // Its catalog often omits country metadata, so do not discard items based
-      // on missing origin fields; lang=vi requests Vietnamese localization.
-      const candidates = Array.from(new Map(catalogItems
-        .map(item => [idOf(item), item])).values()).slice(0, 4);
+      const candidates = Array.from(new Map(catalogItems.map((item: Item) => [idOf(item), item])).values()).slice(0, 4);
       selectedCount = candidates.length;
       for (const drama of candidates) {
         if (budget.used >= 5 || rateLimited) break;
@@ -127,17 +116,22 @@ export async function syncApiShortFeed(force = false) {
         const poster = coverOf(drama);
         try {
           const detailPayload = await api(SOURCE.detail(dramaId), budget);
-          const episodes = flatten(detailPayload).filter(item => {
-            const episodeId = pick(item, ["chapterId","chapter_id","episodeId","episode_id","id","vid"]);
-            const episodeNumber = pick(item, ["episode","episodeNo","episode_no","chapter","chapterNo","chapter_no","ep","ep_no","number"]);
+          // Accept common DramaWave episode collection keys, including nested payloads.
+          const episodeContainer = detailPayload?.items ?? detailPayload?.episodes ??
+            detailPayload?.data?.items ?? detailPayload?.data?.episodes ??
+            detailPayload?.data?.episode_list ?? detailPayload?.episode_list ??
+            detailPayload?.data ?? detailPayload;
+          const episodes = flatten(episodeContainer).filter((item: Item) => {
+            const episodeId = pick(item, ["chapter_id","chapterId","episode_id","episodeId","video_id","videoId","vid","id"]);
+            const episodeNumber = pick(item, ["episode","episodeNo","episode_no","chapter","chapterNo","chapter_no","ep","ep_no","number","sort"]);
             return !!episodeId && (episodeNumber !== undefined || !!streamUrlOf(item));
-          }).slice(0, 30);
+          }).slice(0, 100);
           episodeCount += episodes.length;
           let fallback = 0;
           for (const ep of episodes) {
             fallback++;
             const number = episodeNo(ep, fallback);
-            const chapterId = String(pick(ep, ["chapterId","chapter_id","episodeId","episode_id","id","vid"]) ?? number);
+            const chapterId = String(pick(ep, ["chapter_id","chapterId","episode_id","episodeId","video_id","videoId","id","vid"]) ?? number);
             const desc = (titleOf(drama) + " · Tập " + number).slice(0, 500);
             const videoUrl = streamUrlOf(ep);
             const expiresAt = videoUrl ? streamExpiryOf(ep) : null;
@@ -157,14 +151,14 @@ export async function syncApiShortFeed(force = false) {
       if (String(error).includes("429")) rateLimited = true;
     }
     await db.query(
-      "INSERT INTO source_sync_state(source,synced_at) VALUES('apishort_drama_anime_v3', CASE WHEN $1::boolean THEN NOW() ELSE NOW() - INTERVAL '29 minutes' END) ON CONFLICT(source) DO UPDATE SET synced_at=EXCLUDED.synced_at",
+      "INSERT INTO source_sync_state(source,synced_at) VALUES('apishort_drama_anime_v4', CASE WHEN $1::boolean THEN NOW() ELSE NOW() - INTERVAL '29 minutes' END) ON CONFLICT(source) DO UPDATE SET synced_at=EXCLUDED.synced_at",
       [selectedCount > 0 && episodeCount > 0]
     );
     console.info("APIShort DramaWave Anime sync result", {
       inserted, catalogCandidates: catalogCount, selectedDramas: selectedCount,
       episodesFound: episodeCount, apiRequests: budget.used, apiRequestLimit: 5,
       source: SOURCE.catalog, language: "vi", rateLimited,
-      outcome: episodeCount > 0 ? "episodes-found" : "empty-or-error"
+      outcome: episodeCount > 0 ? "episodes-found" : "empty-or-error",
     });
   } finally {
     try { await lockClient.query("SELECT pg_advisory_unlock(72420261203)"); } finally { lockClient.release(); }
