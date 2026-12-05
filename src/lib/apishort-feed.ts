@@ -1,7 +1,6 @@
 import { ensureDatabase, getPool } from "@/lib/db";
 
 type Item = Record<string, any>;
-declare global { var apiShortSyncAt: number | undefined; }
 
 const ROOT = "https://apishort.com/v1";
 const SOURCE = {
@@ -93,15 +92,13 @@ function streamExpiryOf(item: Item): Date {
 
 export async function syncApiShortFeed(force = false) {
   const now = Date.now();
-  if (!force && globalThis.apiShortSyncAt && now - globalThis.apiShortSyncAt < 12 * 60 * 60 * 1000) return;
-  globalThis.apiShortSyncAt = now;
   await ensureDatabase();
   const db = getPool();
   const lockClient = await db.connect();
   const lock = await lockClient.query("SELECT pg_try_advisory_lock(72420261203) AS locked");
   if (!lock.rows[0]?.locked) { lockClient.release(); return; }
   try {
-    const state = await db.query("SELECT synced_at FROM source_sync_state WHERE source='apishort_chinese_animation_v1'");
+    const state = await db.query("SELECT synced_at FROM source_sync_state WHERE source='apishort_chinese_animation_v2'");
     if (!force && state.rows[0] && now - new Date(state.rows[0].synced_at).getTime() < 12 * 60 * 60 * 1000) return;
     const user = await db.query("INSERT INTO users(username,avatar,bio) VALUES('apishort_ai_cn','https://placehold.co/100x100/fe2c55/ffffff?text=AI','Hoạt hình Trung Quốc · APIShort') ON CONFLICT(username) DO UPDATE SET bio=EXCLUDED.bio RETURNING id");
     const creatorId = user.rows[0].id;
@@ -116,10 +113,10 @@ export async function syncApiShortFeed(force = false) {
       const payload = await api(SOURCE.catalog, budget);
       const catalogItems = flatten(payload).filter(item => idOf(item) && titleOf(item));
       catalogCount = catalogItems.length;
-      // Anime endpoint supplies the animation category; keep only entries whose
-      // origin metadata identifies China. No AI or Vietnamese-label requirement.
+      // Use the provider's dedicated Anime catalog as the only category filter.
+      // Its catalog often omits country metadata, so do not discard items based
+      // on missing origin fields; lang=vi requests Vietnamese localization.
       const candidates = Array.from(new Map(catalogItems
-        .filter(isChineseAnimation)
         .map(item => [idOf(item), item])).values()).slice(0, 4);
       selectedCount = candidates.length;
       for (const drama of candidates) {
