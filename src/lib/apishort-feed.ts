@@ -64,13 +64,9 @@ function keyedMetadata(value: any, pattern: RegExp, out: string[] = [], depth = 
   }
   return out;
 }
-function isChineseAiAnimation(item: Item) {
-  const country = keyedMetadata(item, /(country|country.?code|area|region|origin|nationality|production.?country)/i).join(" ").toLowerCase();
-  const china = /中国|china|mainland|zh-cn|\bcn\b/.test(country);
-  const aiMeta = keyedMetadata(item, /(ai|aigc|artificial|generated|generation|animation.?type|content.?type|production.?type|genre|category|tag)/i).join(" ");
-  const text = [titleOf(item), item.description, item.desc, item.intro, item.synopsis].filter(Boolean).join(" ");
-  const ai = /\bai\b|aigc|人工智能|ai动画|ai动漫|ai生成|ai制作|生成式|ai-generated|ai generated|made with ai/i.test(aiMeta + " " + text);
-  return china && ai;
+function isChineseAnimation(item: Item) {
+  const country = keyedMetadata(item, /(country|country.?code|area|region|origin|nationality|production.?country|language|lang)/i).join(" ").toLowerCase();
+  return /中国|china|mainland|zh-cn|chinese|中文|\bcn\b/.test(country);
 }
 function streamUrlOf(value: any, depth = 0): string {
   if (depth > 7 || value == null) return "";
@@ -105,25 +101,27 @@ export async function syncApiShortFeed(force = false) {
   const lock = await lockClient.query("SELECT pg_try_advisory_lock(72420261203) AS locked");
   if (!lock.rows[0]?.locked) { lockClient.release(); return; }
   try {
-    const state = await db.query("SELECT synced_at FROM source_sync_state WHERE source='apishort_ai_cn_vi_v2'");
+    const state = await db.query("SELECT synced_at FROM source_sync_state WHERE source='apishort_chinese_animation_v1'");
     if (!force && state.rows[0] && now - new Date(state.rows[0].synced_at).getTime() < 12 * 60 * 60 * 1000) return;
-    const user = await db.query("INSERT INTO users(username,avatar,bio) VALUES('apishort_ai_cn','https://placehold.co/100x100/fe2c55/ffffff?text=AI','Hoạt hình AI Trung Quốc · APIShort') ON CONFLICT(username) DO UPDATE SET bio=EXCLUDED.bio RETURNING id");
+    const user = await db.query("INSERT INTO users(username,avatar,bio) VALUES('apishort_ai_cn','https://placehold.co/100x100/fe2c55/ffffff?text=AI','Hoạt hình Trung Quốc · APIShort') ON CONFLICT(username) DO UPDATE SET bio=EXCLUDED.bio RETURNING id");
     const creatorId = user.rows[0].id;
     let inserted = 0;
     let rateLimited = false;
     const budget = { used: 0 };
+    let catalogCount = 0;
+    let selectedCount = 0;
+    let episodeCount = 0;
     try {
       // One Anime catalog call plus at most four DramaWave detail calls.
       const payload = await api(SOURCE.catalog, budget);
-      const catalogItems = flatten(payload)
-        .filter(item => idOf(item) && titleOf(item));
-      // DramaWave's dedicated Anime endpoint is the reliable category filter.
-      // Country/AI/Vietnamese flags are ranked when present, not required:
-      // the provider often omits those fields even when lang=vi is requested.
+      const catalogItems = flatten(payload).filter(item => idOf(item) && titleOf(item));
+      catalogCount = catalogItems.length;
+      // Anime endpoint supplies the animation category; keep only entries whose
+      // origin metadata identifies China. No AI or Vietnamese-label requirement.
       const candidates = Array.from(new Map(catalogItems
-        .sort((a, b) => Number(isChineseAiAnimation(b)) - Number(isChineseAiAnimation(a)))
+        .filter(isChineseAnimation)
         .map(item => [idOf(item), item])).values()).slice(0, 4);
-      let episodeCount = 0;
+      selectedCount = candidates.length;
       for (const drama of candidates) {
         if (budget.used >= 5 || rateLimited) break;
         const dramaId = idOf(drama);
@@ -146,7 +144,7 @@ export async function syncApiShortFeed(force = false) {
             const expiresAt = videoUrl ? streamExpiryOf(ep) : null;
             const result = await db.query(
               "INSERT INTO videos(creator_id,description,music,reelshort_book_id,reelshort_episode,reelshort_chapter_id,reelshort_filtered_title,reelshort_cover_url,apishort_video_url,apishort_video_expires_at,created_at) VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$8,$9,$10,NOW() - (($11::int - $5::int) * INTERVAL '1 second')) ON CONFLICT (reelshort_book_id,reelshort_episode) WHERE reelshort_book_id IS NOT NULL DO UPDATE SET apishort_video_url=COALESCE(EXCLUDED.apishort_video_url,videos.apishort_video_url),apishort_video_expires_at=COALESCE(EXCLUDED.apishort_video_expires_at,videos.apishort_video_expires_at) RETURNING id",
-              [creatorId, desc, "APIShort · DramaWave Anime · lang=vi", dramaId, number, chapterId, SOURCE.platform, poster || null, videoUrl || null, expiresAt, number]
+              [creatorId, desc, "APIShort · DramaWave · Hoạt hình Trung Quốc", dramaId, number, chapterId, SOURCE.platform, poster || null, videoUrl || null, expiresAt, number]
             );
             inserted += result.rowCount || 0;
           }
@@ -160,10 +158,10 @@ export async function syncApiShortFeed(force = false) {
       if (String(error).includes("429")) rateLimited = true;
     }
     await db.query("INSERT INTO source_sync_state(source,synced_at) VALUES('apishort_ai_cn_vi_v2',NOW()) ON CONFLICT(source) DO UPDATE SET synced_at=NOW()");
-    console.info("APIShort Chinese AI animation feed synced", {
-      inserted, catalogCandidates: catalogItems.length, selectedDramas: candidates.length,
+    console.info("APIShort Chinese animation feed synced", {
+      inserted, catalogCandidates: catalogCount, selectedDramas: selectedCount,
       episodesFound: episodeCount, apiRequests: budget.used, apiRequestLimit: 5,
-      source: SOURCE.catalog, metadataFlagsUsedForRanking: true, languageRequest: "vi", rateLimited
+      source: SOURCE.catalog, filter: "anime + China origin metadata", rateLimited
     });
   } finally {
     try { await lockClient.query("SELECT pg_advisory_unlock(72420261203)"); } finally { lockClient.release(); }
