@@ -16,7 +16,7 @@ export async function GET(request: NextRequest) {
     const limit = Math.min(100, Math.max(1, Number(request.nextUrl.searchParams.get("limit") || 30)));
     const bookId = request.nextUrl.searchParams.get("bookId");
     const values: unknown[] = [user?.id || null, limit];
-    const bookFilter = bookId ? (values.push(bookId), "AND v.reelshort_book_id=$3") : "";
+    const bookFilter = bookId ? (values.push(bookId), "AND v.reelshort_book_id=$3") : "";\n    const oneMovieFilter = bookId ? "" : "AND (v.reelshort_book_id IS NULL OR v.id = (SELECT v2.id FROM videos v2 WHERE v2.reelshort_book_id=v.reelshort_book_id ORDER BY v2.created_at DESC, v2.id DESC LIMIT 1))";
     const followingFilter = feed === "following" && user ? "AND EXISTS (SELECT 1 FROM follows f WHERE f.follower_id=$1::uuid AND f.following_id=v.creator_id)" : "";
     const order = sort === "popular" ? "v.view_count DESC, v.created_at DESC" : "v.created_at DESC";
     await getPool().query("INSERT INTO videos(videas_asset_id,creator_id,description,music) SELECT vu.videas_asset_id,vu.creator_id,LEFT(COALESCE(NULLIF(vu.description, ''),vu.name,vu.filename),500),LEFT('Âm thanh gốc - @' || u.username,160) FROM videas_uploads vu JOIN users u ON u.id=vu.creator_id WHERE vu.status='ready' AND vu.videas_asset_id IS NOT NULL ON CONFLICT(videas_asset_id) DO NOTHING");
@@ -28,7 +28,7 @@ export async function GET(request: NextRequest) {
       "EXISTS(SELECT 1 FROM bookmarks b WHERE b.video_id=v.id AND b.user_id=$1::uuid) AS is_bookmarked, " +
       "EXISTS(SELECT 1 FROM follows f WHERE f.following_id=v.creator_id AND f.follower_id=$1::uuid) AS is_following, " +
       "COALESCE((SELECT json_agg(x ORDER BY x.created_at DESC) FROM (SELECT c.body AS text,cu.username AS username,c.created_at FROM comments c JOIN users cu ON cu.id=c.user_id WHERE c.video_id=v.id ORDER BY c.created_at DESC LIMIT 50) x),'[]'::json) AS comments " +
-      "FROM videos v JOIN users u ON u.id=v.creator_id WHERE u.username <> 'phimapi_official' " + followingFilter + " " + bookFilter + " ORDER BY " + order + " LIMIT $2::int",
+      "FROM videos v JOIN users u ON u.id=v.creator_id WHERE u.username <> 'phimapi_official' " + followingFilter + " " + bookFilter + " " + oneMovieFilter + " ORDER BY " + order + " LIMIT $2::int",
       values
     );
     return NextResponse.json({ videos: result.rows.map((v) => ({
