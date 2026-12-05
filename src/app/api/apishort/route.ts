@@ -70,7 +70,7 @@ export async function GET(request: NextRequest) {
       const id = String(item.chapterId ?? item.chapter_id ?? item.episodeId ?? item.episode_id ?? item.id ?? item.vid ?? "");
       return n === episode || id === chapterId;
     });
-    const url = platform === "dramawave" ? (selected ? videoUrl(selected) : "") : (videoUrl(selected) || videoUrl(payload));
+    const url = videoUrl(selected) || videoUrl(payload);
     if (!url) return NextResponse.json({ error: "APIShort chưa trả về đường dẫn phát cho tập này." }, { status: 502 });
     const parsed = new URL(url);
     if (parsed.protocol !== "https:") return NextResponse.json({ error: "Đường dẫn video không an toàn." }, { status: 502 });
