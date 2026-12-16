@@ -42,19 +42,41 @@ fn flatten<'a>(value: &'a Value, out: &mut Vec<&'a Value>, depth: usize) {
 }
 
 fn string_field<'a>(value: &'a Value, keys: &[&str]) -> Option<&'a str> {
-    keys.iter().find_map(|key| value.get(*key).and_then(Value::as_str).filter(|s| !s.is_empty()))
+    keys.iter().find_map(|key| {
+        value
+            .get(*key)
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+    })
 }
 
 fn number_field(value: &Value, keys: &[&str]) -> Option<i64> {
     keys.iter().find_map(|key| {
-        value.get(*key).and_then(|v| v.as_i64().or_else(|| v.as_str()?.parse::<i64>().ok()))
+        value
+            .get(*key)
+            .and_then(|v| v.as_i64().or_else(|| v.as_str()?.parse::<i64>().ok()))
     })
 }
 
 fn stream_url(value: &Value) -> Option<String> {
     let mut items = Vec::new();
     flatten(value, &mut items, 0);
-    let preferred = ["video_1080", "video_720", "video", "video_url", "videoUrl", "play_url", "playUrl", "stream_url", "streamUrl", "url", "src", "video_480", "hls_url", "m3u8"];
+    let preferred = [
+        "video_1080",
+        "video_720",
+        "video",
+        "video_url",
+        "videoUrl",
+        "play_url",
+        "playUrl",
+        "stream_url",
+        "streamUrl",
+        "url",
+        "src",
+        "video_480",
+        "hls_url",
+        "m3u8",
+    ];
     for item in &items {
         for key in preferred {
             if let Some(url) = item.get(key).and_then(Value::as_str) {
@@ -67,7 +89,12 @@ fn stream_url(value: &Value) -> Option<String> {
     for item in items {
         if let Some(map) = item.as_object() {
             for (key, child) in map {
-                if key.to_lowercase().contains("video") || key.to_lowercase().contains("play") || key.to_lowercase().contains("stream") || key.to_lowercase().contains("url") || key.to_lowercase().contains("hls") {
+                if key.to_lowercase().contains("video")
+                    || key.to_lowercase().contains("play")
+                    || key.to_lowercase().contains("stream")
+                    || key.to_lowercase().contains("url")
+                    || key.to_lowercase().contains("hls")
+                {
                     if let Some(url) = child.as_str().filter(|s| s.starts_with("https://")) {
                         return Some(url.to_owned());
                     }
@@ -81,11 +108,36 @@ fn stream_url(value: &Value) -> Option<String> {
 fn selected_episode(payload: &Value, episode: i64, chapter_id: &str) -> Option<Value> {
     let mut items = Vec::new();
     flatten(payload, &mut items, 0);
-    items.into_iter().find(|item| {
-        let number = number_field(item, &["episode", "episodeNo", "episode_no", "chapter", "chapterNo", "ep", "ep_no", "number"]);
-        let id = string_field(item, &["chapterId", "chapter_id", "episodeId", "episode_id", "id", "vid"]);
-        number == Some(episode) || id == Some(chapter_id)
-    }).cloned()
+    items
+        .into_iter()
+        .find(|item| {
+            let number = number_field(
+                item,
+                &[
+                    "episode",
+                    "episodeNo",
+                    "episode_no",
+                    "chapter",
+                    "chapterNo",
+                    "ep",
+                    "ep_no",
+                    "number",
+                ],
+            );
+            let id = string_field(
+                item,
+                &[
+                    "chapterId",
+                    "chapter_id",
+                    "episodeId",
+                    "episode_id",
+                    "id",
+                    "vid",
+                ],
+            );
+            number == Some(episode) || id == Some(chapter_id)
+        })
+        .cloned()
 }
 
 fn url_encode(value: &str) -> String {
@@ -93,9 +145,21 @@ fn url_encode(value: &str) -> String {
 }
 
 fn expiry_epoch(item: Option<&Value>) -> i64 {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
     if let Some(item) = item {
-        if let Some(raw) = number_field(item, &["expires", "expires_at", "expiresAt", "expire_time", "expireTime"]) {
+        if let Some(raw) = number_field(
+            item,
+            &[
+                "expires",
+                "expires_at",
+                "expiresAt",
+                "expire_time",
+                "expireTime",
+            ],
+        ) {
             if raw > 1_000_000_000_000 {
                 return raw / 1000;
             }
@@ -122,7 +186,10 @@ async fn huangguo_play(book_id: &str, episode: i64) -> Result<Value, Error> {
     let response = reqwest::Client::new()
         .get(format!("{HUANGGUO_WORKER}{path}"))
         .header("Accept", "application/json, text/plain, */*")
-        .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36")
+        .header(
+            "User-Agent",
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
+        )
         .header("Referer", format!("{HUANGGUO_SITE}/"))
         .header("X-HG-Ts", timestamp.to_string())
         .header("X-HG-Sig", signature)
@@ -133,18 +200,30 @@ async fn huangguo_play(book_id: &str, episode: i64) -> Result<Value, Error> {
     if !status.is_success() {
         return Err(format!("Huangguo HTTP {}", status.as_u16()).into());
     }
-    let url = string_field(&data, &["url", "video_url"]).ok_or("Huangguo chưa trả về đường dẫn phát.")?;
-    Ok(json!({ "videoUrl": url, "proxy": data.get("proxy").cloned().unwrap_or(Value::Null), "preferDirect": data.get("preferDirect").and_then(Value::as_bool).unwrap_or(true), "episode": episode }))
+    let url =
+        string_field(&data, &["url", "video_url"]).ok_or("Huangguo chưa trả về đường dẫn phát.")?;
+    Ok(
+        json!({ "videoUrl": url, "proxy": data.get("proxy").cloned().unwrap_or(Value::Null), "preferDirect": data.get("preferDirect").and_then(Value::as_bool).unwrap_or(true), "episode": episode }),
+    )
 }
 
-async fn handler(req: Request) -> Result<vercel_runtime::Response<vercel_runtime::ResponseBody>, Error> {
+async fn handler(
+    req: Request,
+) -> Result<vercel_runtime::Response<vercel_runtime::ResponseBody>, Error> {
     let platform = param(&req, "slug").unwrap_or_default().to_lowercase();
     let book_id = param(&req, "bookId").unwrap_or_default();
     let chapter_id = param(&req, "chapterId").unwrap_or_default();
-    let episode = param(&req, "episode").and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
-    if !matches!(platform.as_str(), "shortmax" | "dramawave" | "dramabox" | "goodshort" | "microdrama" | "huangguo")
-        || book_id.is_empty() || book_id.len() > 140
-        || episode < 1 || chapter_id.is_empty() || chapter_id.len() > 180
+    let episode = param(&req, "episode")
+        .and_then(|v| v.parse::<i64>().ok())
+        .unwrap_or(0);
+    if !matches!(
+        platform.as_str(),
+        "shortmax" | "dramawave" | "dramabox" | "goodshort" | "microdrama" | "huangguo"
+    ) || book_id.is_empty()
+        || book_id.len() > 140
+        || episode < 1
+        || chapter_id.is_empty()
+        || chapter_id.len() > 180
     {
         return common::error(400, "Thông tin tập phim không hợp lệ.");
     }
@@ -160,15 +239,26 @@ async fn handler(req: Request) -> Result<vercel_runtime::Response<vercel_runtime
         .bind(&book_id).bind(episode).bind(&chapter_id).bind(&platform).fetch_optional(&db).await?;
     if let Some(row) = cached {
         let url: Option<String> = row.try_get("apishort_video_url")?;
-        let expiry: Option<chrono::DateTime<chrono::Utc>> = row.try_get("apishort_video_expires_at")?;
+        let expiry: Option<chrono::DateTime<chrono::Utc>> =
+            row.try_get("apishort_video_expires_at")?;
         if let (Some(url), Some(expiry)) = (url, expiry) {
-            if url.starts_with("https://") && expiry.timestamp() > SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() as i64 + 45 {
-                return common::respond(200, json!({ "videoUrl": url, "episode": episode, "cached": true }), None);
+            if url.starts_with("https://")
+                && expiry.timestamp()
+                    > SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() as i64 + 45
+            {
+                return common::respond(
+                    200,
+                    json!({ "videoUrl": url, "episode": episode, "cached": true }),
+                    None,
+                );
             }
         }
     }
 
-    let Some(key) = std::env::var("APISHORT_API_KEY").ok().filter(|v| !v.is_empty()) else {
+    let Some(key) = std::env::var("APISHORT_API_KEY")
+        .ok()
+        .filter(|v| !v.is_empty())
+    else {
         return common::error(500, "Thiếu APISHORT_API_KEY trên Vercel.");
     };
     let path = match platform.as_str() {
@@ -188,17 +278,28 @@ async fn handler(req: Request) -> Result<vercel_runtime::Response<vercel_runtime
     let status = response.status();
     let payload: Value = response.json().await.unwrap_or(Value::Null);
     if !status.is_success() {
-        return common::respond(if status.as_u16() == 429 { 429 } else { 502 }, json!({ "error": format!("APIShort HTTP {}", status.as_u16()) }), None);
+        return common::respond(
+            if status.as_u16() == 429 { 429 } else { 502 },
+            json!({ "error": format!("APIShort HTTP {}", status.as_u16()) }),
+            None,
+        );
     }
     let selected = selected_episode(&payload, episode, &chapter_id);
-    let url = selected.as_ref().and_then(stream_url).or_else(|| stream_url(&payload));
+    let url = selected
+        .as_ref()
+        .and_then(stream_url)
+        .or_else(|| stream_url(&payload));
     let Some(url) = url.filter(|u| u.starts_with("https://")) else {
         return common::error(502, "APIShort chưa trả về đường dẫn phát cho tập này.");
     };
     let expires = expiry_epoch(selected.as_ref().or(Some(&payload)));
     sqlx::query("UPDATE videos SET apishort_video_url=$5,apishort_video_expires_at=to_timestamp($6) WHERE reelshort_book_id=$1 AND reelshort_episode=$2 AND reelshort_chapter_id=$3 AND reelshort_filtered_title=$4")
         .bind(&book_id).bind(episode).bind(&chapter_id).bind(&platform).bind(&url).bind(expires).execute(&db).await?;
-    common::respond(200, json!({ "videoUrl": url, "episode": episode, "cached": false }), None)
+    common::respond(
+        200,
+        json!({ "videoUrl": url, "episode": episode, "cached": false }),
+        None,
+    )
 }
 
 #[tokio::main]
