@@ -260,7 +260,6 @@ fn VideoCard(
                 <Show when=move || book_id.is_some()>
                     <button class="mt-3 rounded-full border border-white/40 bg-black/35 px-3 py-2 text-xs font-semibold backdrop-blur-md" on:click=move |_| {
                         let id = book_id.clone().unwrap_or_default();
-                        let _ = GenUIPlaceholder;
                         let url = format!("/api/huangguo?mode=episodes&id={id}");
                         spawn_local(async move { let _ = Request::get(&url).send().await; });
                     }>"Xem toàn bộ phim" <span>{episode_count}" tập"</span></button>
