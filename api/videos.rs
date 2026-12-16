@@ -12,18 +12,9 @@ struct CreateVideoInput {
 }
 
 fn query_value(req: &Request, key: &str) -> Option<String> {
-    req.uri()
-        .query()
-        .unwrap_or_default()
-        .split('&')
-        .find_map(|part| {
-            let (name, value) = part.split_once('=')?;
-            if name == key {
-                Some(value.replace("%20", " ").replace("+", " "))
-            } else {
-                None
-            }
-        })
+    url::form_urlencoded::parse(req.uri().query().unwrap_or_default().as_bytes())
+        .find(|(name, _)| name == key)
+        .map(|(_, value)| value.into_owned())
 }
 
 fn requested_limit(req: &Request) -> i64 {
