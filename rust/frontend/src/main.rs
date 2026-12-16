@@ -3,9 +3,29 @@ use leptos::mount::mount_to_body;
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use wasm_bindgen::{JsCast, JsValue};
+use js_sys::{Array, Function, Reflect};
 use wasm_bindgen_futures::spawn_local;
 mod upload;
 use upload::UploadPage;
+
+
+fn attach_hls(video: &web_sys::HtmlVideoElement, src: &str) -> bool {
+    let Some(window) = web_sys::window() else { return false; };
+    let Ok(value) = Reflect::get(window.as_ref(), &JsValue::from_str("Hls")) else { return false; };
+    let Ok(constructor) = value.dyn_into::<Function>() else { return false; };
+    let Ok(supported_value) = Reflect::get(constructor.as_ref(), &JsValue::from_str("isSupported")) else { return false; };
+    let Ok(supported_fn) = supported_value.dyn_into::<Function>() else { return false; };
+    let supported = supported_fn.call0(constructor.as_ref()).ok().and_then(|v| v.as_bool()).unwrap_or(false);
+    if !supported { return false; }
+    let Ok(instance) = Reflect::construct(&constructor, &Array::new()) else { return false; };
+    let Ok(load_value) = Reflect::get(&instance, &JsValue::from_str("loadSource")) else { return false; };
+    let Ok(load_fn) = load_value.dyn_into::<Function>() else { return false; };
+    let Ok(attach_value) = Reflect::get(&instance, &JsValue::from_str("attachMedia")) else { return false; };
+    let Ok(attach_fn) = attach_value.dyn_into::<Function>() else { return false; };
+    if load_fn.call1(&instance, &JsValue::from_str(src)).is_err() { return false; }
+    attach_fn.call1(&instance, video.as_ref()).is_ok()
+}
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -144,6 +164,17 @@ fn ApiShortPlayer(
     cached_url: Option<String>,
 ) -> impl IntoView {
     let (video_url, set_video_url) = signal(cached_url.unwrap_or_default());
+    let video_ref: NodeRef<leptos::html::Video> = NodeRef::new();
+    Effect::new(move |_| {
+        let src = video_url.get();
+        if src.contains(".m3u8") {
+            if let Some(video) = video_ref.get() {
+                if !attach_hls(&video, &src) {
+                    video.set_src(&src);
+                }
+            }
+        }
+    });
     if video_url.get_untracked().is_empty() {
         let book = book_id.clone();
         let chapter = chapter_id.clone();
