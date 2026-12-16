@@ -93,3 +93,11 @@ path = "api/videas/playback.rs"
 [[bin]]
 name = "apishort"
 path = "api/apishort.rs"
+
+[[bin]]
+name = "series"
+path = "api/series.rs"
+
+[[bin]]
+name = "huangguo"
+path = "api/huangguo.rs"
