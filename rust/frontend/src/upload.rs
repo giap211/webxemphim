@@ -2,74 +2,151 @@ use gloo_net::http::Request;
 use leptos::prelude::*;
 use serde_json::Value;
 use wasm_bindgen::{JsCast, JsValue};
-use wasm_bindgen_futures::{spawn_local, JsFuture};
+use wasm_bindgen_futures::{JsFuture, spawn_local};
 
-fn js_err(v: JsValue) -> String { v.as_string().unwrap_or_else(|| "Lỗi upload Videas.".into()) }
+fn js_err(v: JsValue) -> String {
+    v.as_string().unwrap_or_else(|| "Lỗi upload Videas.".into())
+}
 
-async fn raw_upload(url: &str, method: &str, token: &str, offset: Option<u64>, body: Option<&JsValue>, content_type: Option<&str>) -> Result<web_sys::Response, String> {
+async fn raw_upload(
+    url: &str,
+    method: &str,
+    token: &str,
+    offset: Option<u64>,
+    body: Option<&JsValue>,
+    content_type: Option<&str>,
+) -> Result<web_sys::Response, String> {
     let window = web_sys::window().ok_or("Không có trình duyệt.")?;
     let headers = web_sys::Headers::new().map_err(js_err)?;
     headers.set("X-Upload-Token", token).map_err(js_err)?;
-    if method != "PUT" { headers.set("Tus-Resumable", "1.0.0").map_err(js_err)?; }
-    if let Some(value) = offset { headers.set("Upload-Offset", &value.to_string()).map_err(js_err)?; }
-    if let Some(value) = content_type { headers.set("Content-Type", value).map_err(js_err)?; }
+    if method != "PUT" {
+        headers.set("Tus-Resumable", "1.0.0").map_err(js_err)?;
+    }
+    if let Some(value) = offset {
+        headers
+            .set("Upload-Offset", &value.to_string())
+            .map_err(js_err)?;
+    }
+    if let Some(value) = content_type {
+        headers.set("Content-Type", value).map_err(js_err)?;
+    }
     let init = web_sys::RequestInit::new();
     init.set_method(method);
     init.set_headers(&headers);
-    if let Some(value) = body { init.set_body(value); }
+    if let Some(value) = body {
+        init.set_body(value);
+    }
     let request = web_sys::Request::new_with_str_and_init(url, &init).map_err(js_err)?;
-    let result = JsFuture::from(window.fetch_with_request(&request)).await.map_err(js_err)?;
+    let result = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(js_err)?;
     result.dyn_into::<web_sys::Response>().map_err(js_err)
 }
 
-async fn perform_upload(file: web_sys::File, title: String, progress: WriteSignal<u32>) -> Result<(), String> {
-    let mime = if file.type_().is_empty() { "video/mp4".to_owned() } else { file.type_() };
+async fn perform_upload(
+    file: web_sys::File,
+    title: String,
+    progress: WriteSignal<u32>,
+) -> Result<(), String> {
+    let mime = if file.type_().is_empty() {
+        "video/mp4".to_owned()
+    } else {
+        file.type_()
+    };
     let payload = serde_json::json!({"filename":file.name(),"size":file.size() as u64,"contentType":mime,"name":if title.trim().is_empty(){file.name()}else{title}});
-    let builder = Request::post("/api/videas/uploads").json(&payload).map_err(|e| e.to_string())?;
+    let builder = Request::post("/api/videas/uploads")
+        .json(&payload)
+        .map_err(|e| e.to_string())?;
     let response = builder.send().await.map_err(|e| e.to_string())?;
     let data = response.json::<Value>().await.map_err(|e| e.to_string())?;
-    if !response.ok() { return Err(data.get("error").and_then(Value::as_str).unwrap_or("Không tạo được phiên upload.").into()); }
-    let url = data["uploadUrl"].as_str().ok_or("Thiếu upload URL.")?.to_owned();
-    let token = data["uploadToken"].as_str().ok_or("Thiếu upload token.")?.to_owned();
-    let max = data["maxPutBytes"].as_u64().filter(|v| *v > 0).ok_or("Thiếu giới hạn chunk.")?;
+    if !response.ok() {
+        return Err(data
+            .get("error")
+            .and_then(Value::as_str)
+            .unwrap_or("Không tạo được phiên upload.")
+            .into());
+    }
+    let url = data["uploadUrl"]
+        .as_str()
+        .ok_or("Thiếu upload URL.")?
+        .to_owned();
+    let token = data["uploadToken"]
+        .as_str()
+        .ok_or("Thiếu upload token.")?
+        .to_owned();
+    let max = data["maxPutBytes"]
+        .as_u64()
+        .filter(|v| *v > 0)
+        .ok_or("Thiếu giới hạn chunk.")?;
     let size = file.size() as u64;
     if size <= max {
         let body: &JsValue = file.as_ref();
-        let result = raw_upload(&url,"PUT",&token,None,Some(body),Some(&mime)).await?;
-        if !result.ok() { return Err(format!("Upload lỗi HTTP {}.",result.status())); }
+        let result = raw_upload(&url, "PUT", &token, None, Some(body), Some(&mime)).await?;
+        if !result.ok() {
+            return Err(format!("Upload lỗi HTTP {}.", result.status()));
+        }
         progress.set(100);
     } else {
-        let chunk_size = max.min(10*1024*1024).max(1);
+        let chunk_size = max.min(10 * 1024 * 1024).max(1);
         let mut offset = 0u64;
         while offset < size {
-            let head = raw_upload(&url,"HEAD",&token,None,None,None).await?;
-            if !head.ok() { return Err("Không đọc được trạng thái upload Videas.".into()); }
-            if let Ok(Some(v)) = head.headers().get("Upload-Offset") {
-                if let Ok(n) = v.parse::<u64>() { if n <= size { offset = n; } }
+            let head = raw_upload(&url, "HEAD", &token, None, None, None).await?;
+            if !head.ok() {
+                return Err("Không đọc được trạng thái upload Videas.".into());
             }
-            if offset >= size { break; }
-            let end = (offset+chunk_size).min(size);
-            let chunk = file.slice_with_f64_and_f64(offset as f64,end as f64).map_err(js_err)?;
+            if let Ok(Some(v)) = head.headers().get("Upload-Offset") {
+                if let Ok(n) = v.parse::<u64>() {
+                    if n <= size {
+                        offset = n;
+                    }
+                }
+            }
+            if offset >= size {
+                break;
+            }
+            let end = (offset + chunk_size).min(size);
+            let chunk = file
+                .slice_with_f64_and_f64(offset as f64, end as f64)
+                .map_err(js_err)?;
             let body: &JsValue = chunk.as_ref();
-            let result = raw_upload(&url,"PATCH",&token,Some(offset),Some(body),Some("application/offset+octet-stream")).await?;
-            if !result.ok() { return Err(format!("Videas từ chối chunk ({}).",result.status())); }
-            offset = result.headers().get("Upload-Offset").ok().flatten().and_then(|v|v.parse().ok()).filter(|v|*v>offset).unwrap_or(end);
-            progress.set(((offset as f64/size as f64)*100.0).round().min(99.0) as u32);
+            let result = raw_upload(
+                &url,
+                "PATCH",
+                &token,
+                Some(offset),
+                Some(body),
+                Some("application/offset+octet-stream"),
+            )
+            .await?;
+            if !result.ok() {
+                return Err(format!("Videas từ chối chunk ({}).", result.status()));
+            }
+            offset = result
+                .headers()
+                .get("Upload-Offset")
+                .ok()
+                .flatten()
+                .and_then(|v| v.parse().ok())
+                .filter(|v| *v > offset)
+                .unwrap_or(end);
+            progress.set(((offset as f64 / size as f64) * 100.0).round().min(99.0) as u32);
         }
         progress.set(100);
     }
-    let _ = Request::get("/api/videas/uploads/status?force=1").send().await;
+    let _ = Request::get("/api/videas/uploads/status?force=1")
+        .send()
+        .await;
     Ok(())
 }
 
 #[component]
 pub fn UploadPage(on_close: Callback<()>) -> impl IntoView {
-    let (file,set_file)=signal(None::<web_sys::File>);
-    let (title,set_title)=signal(String::new());
-    let (busy,set_busy)=signal(false);
-    let (progress,set_progress)=signal(0u32);
-    let (message,set_message)=signal(String::new());
-    let (error,set_error)=signal(String::new());
+    let (file, set_file) = signal(None::<web_sys::File>);
+    let (title, set_title) = signal(String::new());
+    let (busy, set_busy) = signal(false);
+    let (progress, set_progress) = signal(0u32);
+    let (message, set_message) = signal(String::new());
+    let (error, set_error) = signal(String::new());
     view! {
         <div class="absolute inset-0 z-[80] flex flex-col bg-[#09090b] text-white">
             <header class="flex items-center gap-3 border-b border-white/10 p-4">
