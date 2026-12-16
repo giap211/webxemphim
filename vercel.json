@@ -5,52 +5,7 @@
   "buildCommand": "bash scripts/build-rust-frontend.sh",
   "outputDirectory": "rust/frontend/dist",
   "functions": {
-    "api/health.rs": {
-      "runtime": "vercel-rust@4.0.9",
-      "maxDuration": 60
-    },
-    "api/videos.rs": {
-      "runtime": "vercel-rust@4.0.9",
-      "maxDuration": 60
-    },
-    "api/auth/*.rs": {
-      "runtime": "vercel-rust@4.0.9",
-      "maxDuration": 60
-    },
-    "api/profile.rs": {
-      "runtime": "vercel-rust@4.0.9",
-      "maxDuration": 60
-    },
-    "api/history.rs": {
-      "runtime": "vercel-rust@4.0.9",
-      "maxDuration": 60
-    },
-    "api/notifications.rs": {
-      "runtime": "vercel-rust@4.0.9",
-      "maxDuration": 60
-    },
-    "api/apishort.rs": {
-      "runtime": "vercel-rust@4.0.9",
-      "maxDuration": 60
-    },
-    "api/series.rs": {
-      "runtime": "vercel-rust@4.0.9",
-      "maxDuration": 60
-    },
-    "api/huangguo.rs": {
-      "runtime": "vercel-rust@4.0.9",
-      "maxDuration": 60
-    },
-    "api/videos/**": {
-      "runtime": "vercel-rust@4.0.9",
-      "maxDuration": 60
-    },
-    "api/users/**": {
-      "runtime": "vercel-rust@4.0.9",
-      "maxDuration": 60
-    },
-    "api/videas/**": {
-      "runtime": "vercel-rust@4.0.9",
+    "api/**/*.rs": {
       "maxDuration": 60
     }
   },
