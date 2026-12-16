@@ -52,10 +52,6 @@
     "api/videas/**": {
       "runtime": "vercel-rust@4.0.9",
       "maxDuration": 60
-    },
-    "api/auth/**": {
-      "runtime": "vercel-rust@4.0.9",
-      "maxDuration": 60
     }
   },
   "rewrites": [
