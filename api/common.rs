@@ -127,7 +127,15 @@ pub fn path_id(req: &Request) -> Option<String> {
     } else {
         last
     };
-    if id.len() > 64 || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+    let valid_uuid = id.len() == 36
+        && id.bytes().enumerate().all(|(index, byte)| {
+            if matches!(index, 8 | 13 | 18 | 23) {
+                byte == b'-'
+            } else {
+                byte.is_ascii_hexdigit()
+            }
+        });
+    if !valid_uuid {
         return None;
     }
     Some(id.to_owned())

@@ -125,11 +125,35 @@ fn clean(raw: &str) -> String {
     output.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+fn has_vietnamese_metadata(value: &Value, depth: usize) -> bool {
+    if depth > 7 { return false; }
+    match value {
+        Value::Object(map) => {
+            for (key, child) in map {
+                let key = key.to_lowercase();
+                if ["lang", "language", "locale", "audio", "dub", "voice", "subtitle", "caption", "translation"].iter().any(|part| key.contains(part)) {
+                    let text = child.as_str().map(str::to_lowercase).unwrap_or_else(|| child.to_string().to_lowercase());
+                    if ["vi", "vie", "vietnamese"].contains(&text.as_str())
+                        || text.contains("vietnamese") || text.contains("tiếng việt")
+                        || text.contains("lồng tiếng") || text.contains("vietsub") || text.contains("viet sub") {
+                        return true;
+                    }
+                }
+                if (child.is_object() || child.is_array()) && has_vietnamese_metadata(child, depth + 1) {
+                    return true;
+                }
+            }
+            false
+        }
+        Value::Array(items) => items.iter().any(|child| has_vietnamese_metadata(child, depth + 1)),
+        _ => false,
+    }
+}
+
 fn is_vietnamese(item: &Value) -> bool {
-    let data = serde_json::to_string(item)
-        .unwrap_or_default()
-        .to_lowercase();
-    data.contains("lồng tiếng")
+    let data = serde_json::to_string(item).unwrap_or_default().to_lowercase();
+    has_vietnamese_metadata(item, 0)
+        || data.contains("lồng tiếng")
         || data.contains("vietsub")
         || data.contains("viet sub")
         || data.contains("tiếng việt")
@@ -138,7 +162,6 @@ fn is_vietnamese(item: &Value) -> bool {
         || data.contains("phụ đề việt")
         || data.contains("sub việt")
 }
-
 fn is_chinese_animation(item: &Value) -> bool {
     let data = serde_json::to_string(item)
         .unwrap_or_default()
@@ -147,6 +170,8 @@ fn is_chinese_animation(item: &Value) -> bool {
         || data.contains("chinese")
         || data.contains("中国")
         || data.contains("中國")
+        || data.contains("\"cn\"")
+        || data.contains("\"chn\"")
         || data.contains("国产")
         || data.contains("國產")
         || data.contains("国漫")

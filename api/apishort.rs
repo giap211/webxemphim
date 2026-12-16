@@ -94,6 +94,10 @@ fn stream_url(value: &Value) -> Option<String> {
                     || key.to_lowercase().contains("stream")
                     || key.to_lowercase().contains("url")
                     || key.to_lowercase().contains("hls")
+                    || key.to_lowercase().contains("cdn")
+                    || key.to_lowercase().contains("mp4")
+                    || key.to_lowercase().contains("file")
+                    || key.to_lowercase().contains("link")
                 {
                     if let Some(url) = child.as_str().filter(|s| s.starts_with("https://")) {
                         return Some(url.to_owned());
@@ -165,6 +169,13 @@ fn expiry_epoch(item: Option<&Value>) -> i64 {
             }
             if raw > 1_000_000_000 {
                 return raw;
+            }
+        }
+        for key in ["expires", "expires_at", "expiresAt", "expire_time", "expireTime"] {
+            if let Some(raw) = item.get(key).and_then(Value::as_str) {
+                if let Ok(parsed) = chrono::DateTime::parse_from_rfc3339(raw) {
+                    return parsed.timestamp();
+                }
             }
         }
         if let Some(seconds) = number_field(item, &["expires_in", "expiresIn"]).filter(|v| *v > 0) {
