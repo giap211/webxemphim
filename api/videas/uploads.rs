@@ -18,34 +18,67 @@ struct Input {
 }
 
 fn api_base() -> String {
-    std::env::var("VIDEAS_API_BASE_URL").unwrap_or_else(|_| API_DEFAULT.to_owned()).trim_end_matches('/').to_owned()
+    std::env::var("VIDEAS_API_BASE_URL")
+        .unwrap_or_else(|_| API_DEFAULT.to_owned())
+        .trim_end_matches('/')
+        .to_owned()
 }
 
-async fn api_request(method: reqwest::Method, path: &str, body: Option<Value>) -> Result<(reqwest::StatusCode, Value), Error> {
+async fn api_request(
+    method: reqwest::Method,
+    path: &str,
+    body: Option<Value>,
+) -> Result<(reqwest::StatusCode, Value), Error> {
     let key = std::env::var("VIDEAS_API_KEY")?;
     let client = reqwest::Client::new();
-    let mut request = client.request(method, format!("{}/{path}", api_base()))
-        .bearer_auth(key).header("Accept", "application/json");
-    if let Some(body) = body { request = request.json(&body); }
+    let mut request = client
+        .request(method, format!("{}/{path}", api_base()))
+        .bearer_auth(key)
+        .header("Accept", "application/json");
+    if let Some(body) = body {
+        request = request.json(&body);
+    }
     let response = request.send().await?;
     let status = response.status();
     let payload = response.json::<Value>().await.unwrap_or(Value::Null);
     Ok((status, payload))
 }
 
-async fn handler(req: Request) -> Result<vercel_runtime::Response<vercel_runtime::ResponseBody>, Error> {
+async fn handler(
+    req: Request,
+) -> Result<vercel_runtime::Response<vercel_runtime::ResponseBody>, Error> {
     let db = common::pool().await?;
     let Some(user) = common::current_user(&req, &db).await? else {
         return common::error(401, "Bạn cần đăng nhập để tải video lên.");
     };
     let input: Input = common::read_json(req).await?;
     let filename = input.filename.trim().chars().take(255).collect::<String>();
-    let content_type = input.content_type.unwrap_or_else(|| "application/octet-stream".into());
-    let name = input.name.unwrap_or_else(|| filename.clone()).trim().chars().take(500).collect::<String>();
-    let description = input.description.unwrap_or_default().trim().chars().take(5000).collect::<String>();
-    if filename.is_empty() { return common::error(400, "Tên tệp không hợp lệ."); }
-    if input.size < 1 || input.size > MAX_FILE_SIZE { return common::error(400, "Video phải có dung lượng tối đa 10 GiB."); }
-    if !content_type.starts_with("video/") { return common::error(415, "Chỉ hỗ trợ tệp video."); }
+    let content_type = input
+        .content_type
+        .unwrap_or_else(|| "application/octet-stream".into());
+    let name = input
+        .name
+        .unwrap_or_else(|| filename.clone())
+        .trim()
+        .chars()
+        .take(500)
+        .collect::<String>();
+    let description = input
+        .description
+        .unwrap_or_default()
+        .trim()
+        .chars()
+        .take(5000)
+        .collect::<String>();
+    if filename.is_empty() {
+        return common::error(400, "Tên tệp không hợp lệ.");
+    }
+    if input.size < 1 || input.size > MAX_FILE_SIZE {
+        return common::error(400, "Video phải có dung lượng tối đa 10 GiB.");
+    }
+    if !content_type.starts_with("video/") {
+        return common::error(415, "Chỉ hỗ trợ tệp video.");
+    }
 
     let local_id = uuid::Uuid::new_v4().to_string();
     sqlx::query("INSERT INTO videas_uploads(id,creator_id,filename,name,description,size_bytes,status) VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,'creating')")
@@ -93,4 +126,6 @@ async fn handler(req: Request) -> Result<vercel_runtime::Response<vercel_runtime
 }
 
 #[tokio::main]
-async fn main() -> Result<(), Error> { run(service_fn(handler)).await }
+async fn main() -> Result<(), Error> {
+    run(service_fn(handler)).await
+}
