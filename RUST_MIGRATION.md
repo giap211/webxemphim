@@ -1,42 +1,60 @@
 # Rust Rewrite Plan
 
-## Objective
-Replace the Next.js/React/TypeScript application with a Rust application while preserving the current TikShorts UI, mobile-first layout, interactions, and existing user/video data.
+## Goal
+Replace the Next.js/React/TypeScript runtime with a Rust application while preserving the existing TikShorts experience and every existing Neon record.
 
-## Target architecture
-- Frontend: Leptos 0.8 compiled to WebAssembly with Trunk (CSR).
-- Backend: Rust HTTP API using Axum-compatible handlers and Vercel's native Rust Functions runtime where applicable.
-- Database: existing Neon PostgreSQL; schema and records are preserved, not reset.
-- SQL: SQLx with explicit migrations and transactional upgrades.
-- Media: retain current YouTube, Videas, Huangguo, APIShort/ShortMax and HLS playback semantics; centralize source adapters, image normalization, cache and retries.
-- Hosting: Vercel static output for the Leptos frontend and native Rust functions for API endpoints.
+## Production safety
+- Work only on `rust-rewrite` until all acceptance gates pass.
+- Do not drop, truncate, reset, or reseed existing production tables.
+- Preserve the existing cookie name `tikshorts_session`, JWT HS256 format, environment variable names, and PostgreSQL schema.
+- Keep the current production deployment and aliases unchanged until the final cutover.
+- Any schema change must be additive, reversible, and separately reviewed.
 
-## UI preservation contract
-The existing `src/app/globals.css` is copied byte-for-byte into the Rust frontend as the initial styling baseline. The existing page layout, video feed scroll-snap, overlays, comments drawer, add-video flow, Liquid Glass dock, typography, spacing, colors and mobile safe-area behavior must be retained. No redesign is permitted.
+## Current verified baseline
+- Existing UI source: `src/app/page.tsx` and `src/app/globals.css`.
+- Existing DB bootstrap/schema contract: `src/lib/db.ts`.
+- Existing data tables: users, videos, likes, bookmarks, follows, comments, watch_history, notifications, videas_uploads, reelshort_books, reelshort_episodes, source_sync_state.
+- Existing media sources: YouTube, Videas, APIShort and Huangguo; HLS streams are used for short-film episodes.
+- Existing frontend API contracts are retained as the compatibility target.
 
-## Migration phases
-1. **Foundation** — Leptos/Trunk app, CSS baseline, Rust toolchain, CI build checks and Vercel routing.
-2. **Read-only data path** — SQLx Neon connection, health endpoint, feed DTOs, source sync status, image proxy.
-3. **Core viewing** — feed pagination, one card per series, episode list, YouTube/Videas/HLS playback, search and discovery.
-4. **Accounts and social** — session auth, profile, follow, likes, bookmarks, comments, notifications and history.
-5. **Creator features** — upload, Videas sync/status, delete own videos, profile management.
-6. **Source adapters** — APIShort/ShortMax and Huangguo adapters with request budgets, dedupe, Vietnamese-language metadata handling, retries, timeouts and cache.
-7. **Cutover** — parity tests, database compatibility checks, production preview validation, then one production deployment. Keep current production untouched until acceptance.
+## Implementation phases
+1. **Build foundation**
+   - Leptos 0.8 + Trunk WebAssembly frontend.
+   - Native Vercel Rust functions for API routes.
+   - Rust formatting, compile, wasm and release-build checks in CI.
+   - Vercel configured as a static Rust/Trunk app, not Next.js.
+2. **Read-only data path**
+   - SQLx Neon connection and health endpoint.
+   - Feed response matches the existing camelCase DTO.
+   - Feed supports For You, Following, popular sorting, one-card-per-series, episode-list filtering, likes/bookmarks/follow flags and comments.
+   - Completed Videas uploads appear in feed without destructive writes.
+3. **Viewing experience**
+   - Preserve original CSS, mobile 9:16 layout, scroll-snap and Liquid Glass dock.
+   - Implement active-video playback, YouTube iframe, Videas embed and HLS episode playback.
+   - Add search/discovery and series episode list.
+4. **Accounts and social**
+   - Preserve existing HS256 `tikshorts_session` cookie contract.
+   - Register/login/logout/me, profile editing, follow, likes, bookmarks, comments, notifications and watch history.
+   - Enforce ownership checks for video deletion and profile changes.
+5. **Creator and source workflows**
+   - Videas upload session, direct/TUS upload handoff, status refresh, playback embed and delete.
+   - APIShort/Huangguo sync, episode metadata and playback URL cache.
+   - Respect request budgets, deduplicate series/episodes and preserve Vietnamese-language metadata.
+6. **Verification and cutover**
+   - Rust fmt, clippy, tests, API contract checks, wasm check and Trunk release build.
+   - Vercel Preview must reach READY and API health/feed must work with the existing Neon database.
+   - Manual smoke tests: swipe, mute, playback for each source, episode list, login/register, comments, like, follow, upload/sync/delete.
+   - Only then merge once to main and verify the resulting production deployment.
 
-## Data safety
-- Do not drop or truncate existing Neon tables.
-- Use additive, reversible SQL migrations.
-- Never copy secret values into the repository.
-- Keep existing environment variable names where possible; document any required additions.
-- Do not change production aliases or deploy production during the migration phases.
-
-## Acceptance gates
-- `cargo fmt --check`
-- `cargo clippy -- -D warnings`
-- frontend `cargo check --target wasm32-unknown-unknown`
-- `trunk build --release`
-- backend `cargo test`
-- API contract tests against existing response shapes
-- UI checks for mobile viewport, scroll/swipe, dock position, detail/episode navigation and player playback
-- Neon migration verification with existing records preserved
-- Vercel preview deployment READY before the single production cutover
+## Acceptance checklist
+- [ ] No missing UI controls or changed visual baseline.
+- [ ] Feed DTO and all endpoint response shapes match current client contracts.
+- [ ] All existing Neon data is readable and unchanged.
+- [ ] YouTube, Videas and HLS episodes play.
+- [ ] Account/social/creator features work end-to-end.
+- [ ] `cargo fmt --all -- --check` passes.
+- [ ] `cargo check --bins` passes.
+- [ ] `cargo check --manifest-path rust/frontend/Cargo.toml --target wasm32-unknown-unknown` passes.
+- [ ] `trunk build --release` passes.
+- [ ] Vercel Preview is READY and passes runtime smoke tests.
+- [ ] Main is merged only after all gates pass.
