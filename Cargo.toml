@@ -11,6 +11,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "postgres", "uuid", "chrono", "json"] }
 jsonwebtoken = "9"
+bcrypt = "0.16"
+http-body-util = "0.1"
 
 [[bin]]
 name = "health"
@@ -29,3 +31,19 @@ strip = true
 [workspace]
 members = ["rust/frontend"]
 resolver = "2"
+
+[[bin]]
+name = "auth-me"
+path = "api/auth/me.rs"
+
+[[bin]]
+name = "auth-register"
+path = "api/auth/register.rs"
+
+[[bin]]
+name = "auth-login"
+path = "api/auth/login.rs"
+
+[[bin]]
+name = "auth-logout"
+path = "api/auth/logout.rs"
