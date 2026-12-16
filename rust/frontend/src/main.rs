@@ -246,6 +246,8 @@ fn VideoCard(
     let id_for_comment = video_id.clone();
     let id_for_bookmark = video_id.clone();
     let creator_for_follow = video.creator_id.clone();
+    let creator_for_show = creator_for_follow.clone();
+    let creator_for_click = creator_for_follow.clone();
     let username = video.username.clone();
     let description = video.description.clone();
     let music = video.music.clone();
@@ -256,6 +258,8 @@ fn VideoCard(
     let following = video.is_following;
     let episode_count = video.episode_count;
     let book_id = video.reelshort_book_id.clone();
+    let book_id_for_show = book_id.clone();
+    let book_id_for_click = book_id.clone();
     view! {
         <article class="video-item" on:dblclick=move |_| on_like.run(id_for_double.clone())>
             {media}
@@ -264,9 +268,9 @@ fn VideoCard(
                 <div class="font-bold text-sm drop-shadow">{username}</div>
                 <p class="mt-2 text-sm leading-5 drop-shadow">{description}</p>
                 <p class="mt-2 text-xs text-white/80 marquee-container"><span class="marquee-text"><i class="fa-solid fa-music mr-2"></i>{music}</span></p>
-                <Show when=move || book_id.is_some()>
+                <Show when=move || book_id_for_show.is_some()>
                     <button class="mt-3 rounded-full border border-white/40 bg-black/35 px-3 py-2 text-xs font-semibold backdrop-blur-md" on:click=move |_| {
-                        let id = book_id.clone().unwrap_or_default();
+                        let id = book_id_for_click.clone().unwrap_or_default();
                         let url = format!("/api/huangguo?mode=episodes&id={id}");
                         spawn_local(async move { let _ = Request::get(&url).send().await; });
                     }>"Xem toàn bộ phim" <span>{episode_count}" tập"</span></button>
@@ -285,8 +289,8 @@ fn VideoCard(
                     <i class=if bookmarked { "fa-solid fa-bookmark text-xl text-yellow-300" } else { "fa-regular fa-bookmark text-xl" }></i>
                     <span class="text-[11px]">"Lưu"</span>
                 </button>
-                <Show when=move || !following && !creator_for_follow.is_empty()>
-                    <button class="w-8 h-8 rounded-full bg-[#fe2c55] text-white" aria-label="Theo dõi" on:click=move |_| on_follow.run(creator_for_follow.clone())>
+                <Show when=move || !following && !creator_for_show.is_empty()>
+                    <button class="w-8 h-8 rounded-full bg-[#fe2c55] text-white" aria-label="Theo dõi" on:click=move |_| on_follow.run(creator_for_click.clone())>
                         <i class="fa-solid fa-plus"></i>
                     </button>
                 </Show>
