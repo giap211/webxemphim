@@ -8,6 +8,7 @@ on:
       - "Cargo.toml"
       - "rust/**"
       - "rust-toolchain.toml"
+      - "scripts/**"
       - "vercel.json"
       - ".github/workflows/rust-frontend.yml"
   pull_request:
