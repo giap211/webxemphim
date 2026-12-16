@@ -35,7 +35,11 @@ fn requested_limit(req: &Request) -> i64 {
 
 fn youtube_id(raw: &str) -> Option<String> {
     let value = raw.trim();
-    let candidate = if value.len() == 11 && value.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+    let candidate = if value.len() == 11
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
         value.to_owned()
     } else if let Some((_, rest)) = value.split_once("youtu.be/") {
         rest.split(['?', '&', '#', '/']).next()?.to_owned()
@@ -48,7 +52,11 @@ fn youtube_id(raw: &str) -> Option<String> {
     } else {
         return None;
     };
-    if candidate.len() == 11 && candidate.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+    if candidate.len() == 11
+        && candidate
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
         Some(candidate)
     } else {
         None
@@ -65,7 +73,13 @@ async fn create_video(req: Request) -> Result<Response<ResponseBody>, Error> {
     let Some(yt_id) = youtube_id(&raw) else {
         return common::error(400, "Link YouTube không hợp lệ.");
     };
-    let description = input.description.unwrap_or_default().trim().chars().take(500).collect::<String>();
+    let description = input
+        .description
+        .unwrap_or_default()
+        .trim()
+        .chars()
+        .take(500)
+        .collect::<String>();
     let row = sqlx::query(
         "INSERT INTO videos(youtube_id,creator_id,description,music) VALUES($1,$2::uuid,$3,$4) ON CONFLICT(youtube_id) DO NOTHING RETURNING id::text AS id",
     )
@@ -79,7 +93,11 @@ async fn create_video(req: Request) -> Result<Response<ResponseBody>, Error> {
         return common::error(409, "Video này đã có trên TikShorts.");
     };
     use sqlx::Row;
-    common::respond(201, json!({ "ok": true, "id": row.try_get::<String,_>("id")? }), None)
+    common::respond(
+        201,
+        json!({ "ok": true, "id": row.try_get::<String,_>("id")? }),
+        None,
+    )
 }
 
 async fn get_feed(req: Request) -> Result<Response<ResponseBody>, Error> {
@@ -91,9 +109,7 @@ async fn get_feed(req: Request) -> Result<Response<ResponseBody>, Error> {
         .connect(&database_url)
         .await?;
 
-    let user_id = common::current_user(&req, &pool)
-        .await?
-        .map(|user| user.id);
+    let user_id = common::current_user(&req, &pool).await?.map(|user| user.id);
     let feed = query_value(&req, "feed").unwrap_or_default();
     let sort = query_value(&req, "sort").unwrap_or_default();
     let book_id = query_value(&req, "bookId");
