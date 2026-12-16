@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import { createHmac } from "node:crypto";
 import { ensureDatabase, getPool } from "@/lib/db";
 export const runtime = "nodejs";
 const ROOT = "https://apishort.com/v1";
+const HUANGGUO_SITE = "https://huangguoai.io";
+const HUANGGUO_WORKER = "https://huangguo-parser.13681235735.workers.dev";
+const HUANGGUO_SIG_SECRET = "hg-dx150-2026-11-w7Qm4pLz";
 type AnyObject = Record<string, any>;
 function flatten(value: any, out: AnyObject[] = [], depth = 0): AnyObject[] {
   if (depth > 6 || value == null) return out;
@@ -44,6 +48,31 @@ export async function GET(request: NextRequest) {
   const episode = Number(p.get("episode"));
   const chapterId = (p.get("chapterId") || "").trim();
   if (!/^[a-z]+$/.test(platform) || !/^[A-Za-z0-9_-]{1,140}$/.test(bookId) || !Number.isInteger(episode) || episode < 1 || !/^[A-Za-z0-9_-]{1,180}$/.test(chapterId)) return NextResponse.json({ error: "Thông tin tập phim không hợp lệ." }, { status: 400 });
+  if (platform === "huangguo") {
+    const sourceId = bookId.replace(/^hg-/, "");
+    const path = "/api/play?url=" + encodeURIComponent(HUANGGUO_SITE + "/video/" + sourceId + "/") + "&ep=" + episode;
+    const windowNumber = Math.floor(Date.now() / 1000 / 300);
+    const signature = createHmac("sha256", HUANGGUO_SIG_SECRET).update(windowNumber + "\n" + path).digest("hex");
+    try {
+      const response = await fetch(HUANGGUO_WORKER + path, {
+        headers: {
+          "Accept": "application/json, text/plain, */*",
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
+          "Referer": HUANGGUO_SITE + "/",
+          "X-HG-Ts": String(windowNumber * 300),
+          "X-HG-Sig": signature,
+        },
+        cache: "no-store",
+        signal: AbortSignal.timeout(20000),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !(data?.url || data?.video_url)) return NextResponse.json({error:data?.error || "Huangguo chưa trả về đường dẫn phát cho tập này."},{status:502});
+      return NextResponse.json({videoUrl:data.url || data.video_url,proxy:data.proxy || "",preferDirect:data.preferDirect !== false,episode},{headers:{"Cache-Control":"private, no-store"}});
+    } catch (error) {
+      console.error("Huangguo playback",error);
+      return NextResponse.json({error:error instanceof Error?error.message:"Không thể phân giải video Huangguo."},{status:502});
+    }
+  }
   const paths: Record<string, string> = {
     shortmax: `/shortmax/api/v1/alleps/${encodeURIComponent(bookId)}?lang=vi`,
     dramawave: `/dramawave/api/drama/${encodeURIComponent(bookId)}?lang=vi`,
