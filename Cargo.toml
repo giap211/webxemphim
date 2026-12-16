@@ -13,6 +13,7 @@ sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-r
 jsonwebtoken = "9"
 bcrypt = "0.16"
 http-body-util = "0.1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 
 [[bin]]
 name = "health"
@@ -79,3 +80,7 @@ path = "api/history.rs"
 [[bin]]
 name = "notifications"
 path = "api/notifications.rs"
+
+[[bin]]
+name = "videas-playback"
+path = "api/videas/playback.rs"
