@@ -261,6 +261,9 @@ fn VideoCard(
     let episode_count = video.episode_count;
     let book_id = video.reelshort_book_id.clone();
     let (book_id_signal, _) = signal(book_id);
+    let (series_open, set_series_open) = signal(false);
+    let (series_data, set_series_data) = signal(Value::Null);
+    let (series_loading, set_series_loading) = signal(false);
     view! {
         <article class="video-item" on:dblclick=move |_| on_like.run(id_for_double.clone())>
             {media}
@@ -272,8 +275,24 @@ fn VideoCard(
                 <Show when=move || book_id_signal.get().is_some()>
                     <button class="mt-3 rounded-full border border-white/40 bg-black/35 px-3 py-2 text-xs font-semibold backdrop-blur-md" on:click=move |_| {
                         let id = book_id_signal.get().unwrap_or_default();
-                        on_series.run(id);
-                    }>"Xem toàn bộ phim" <span>{episode_count}" tập"</span></button>
+                        set_series_loading.set(true);
+                        spawn_local(async move {
+                            if id.starts_with("hg-") {
+                                let detail = format!("/api/huangguo?mode=episodes&id={id}");
+                                let _ = Request::get(&detail).send().await;
+                            }
+                            let url = format!("/api/series?bookId={id}");
+                            if let Ok(response) = Request::get(&url).send().await {
+                                if response.ok() {
+                                    if let Ok(data) = response.json::<Value>().await {
+                                        set_series_data.set(data);
+                                        set_series_open.set(true);
+                                    }
+                                }
+                            }
+                            set_series_loading.set(false);
+                        });
+                    }>{move || if series_loading.get() { "Đang tải…" } else { "Xem toàn bộ phim" }} <span>{episode_count}" tập"</span></button>
                 </Show>
             </div>
             <div class="absolute right-3 bottom-32 z-20 flex flex-col items-center gap-5 text-white">
@@ -295,6 +314,41 @@ fn VideoCard(
                     </button>
                 </Show>
             </div>
+            <Show when=move || series_open.get()>
+                <div class="absolute inset-0 z-[60] bg-black/75" on:click=move |_| set_series_open.set(false)>
+                    <section class="absolute bottom-0 left-0 right-0 h-[72%] rounded-t-3xl border border-white/15 bg-[#17171b] p-4" on:click=|ev| ev.stop_propagation()>
+                        <div class="mx-auto mb-4 h-1 w-10 rounded-full bg-white/25"></div>
+                        <div class="mb-4 flex items-center justify-between">
+                            <div class="min-w-0">
+                                <h3 class="truncate text-sm font-bold">{move || series_data.get().get("book").and_then(|b| b.get("title")).and_then(Value::as_str).unwrap_or("Danh sách tập").to_owned()}</h3>
+                                <p class="mt-1 text-[10px] text-white/50">{move || series_data.get().get("episodes").and_then(Value::as_array).map(|v| format!("{} tập",v.len())).unwrap_or_default()}</p>
+                            </div>
+                            <button class="rounded-full bg-white/10 px-3 py-2 text-xs" on:click=move |_| set_series_open.set(false)>"Đóng"</button>
+                        </div>
+                        <div class="h-[calc(100%-70px)] overflow-y-auto space-y-2">
+                            <For
+                                each=move || series_data.get().get("episodes").and_then(Value::as_array).cloned().unwrap_or_default()
+                                key=|item| item.get("episode").and_then(Value::as_i64).unwrap_or(0).to_string()
+                                children=move |item| {
+                                    let number = item.get("episode").and_then(Value::as_i64).unwrap_or(0);
+                                    let title = item.get("title").and_then(Value::as_str).unwrap_or("Tập phim").to_owned();
+                                    let book = book_id_signal.get().unwrap_or_default();
+                                    view! {
+                                        <button class="flex w-full items-center gap-3 rounded-xl bg-white/[0.06] p-3 text-left" on:click=move |_| {
+                                            set_series_open.set(false);
+                                            on_series.run(book.clone());
+                                        }>
+                                            <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/10 text-xs font-bold">{number}</span>
+                                            <span class="min-w-0 flex-1 truncate text-xs">{title}</span>
+                                            <i class="fa-solid fa-play text-xs text-white/60"></i>
+                                        </button>
+                                    }
+                                }
+                            />
+                        </div>
+                    </section>
+                </div>
+            </Show>
         </article>
     }
 }
