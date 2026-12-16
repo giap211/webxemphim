@@ -1,13 +1,14 @@
-use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::postgres::PgPoolOptions;
-use vercel_runtime::{Error, Request, run, service_fn};
+use vercel_runtime::{Error, Request, Response, ResponseBody, run, service_fn};
 
-#[derive(Debug, Deserialize)]
-struct SessionClaims {
-    sub: String,
-    exp: usize,
+#[derive(Deserialize)]
+struct CreateVideoInput {
+    url: Option<String>,
+    #[serde(rename = "ytId")]
+    yt_id: Option<String>,
+    description: Option<String>,
 }
 
 fn query_value(req: &Request, key: &str) -> Option<String> {
@@ -29,44 +30,76 @@ fn requested_limit(req: &Request) -> i64 {
     query_value(req, "limit")
         .and_then(|value| value.parse::<i64>().ok())
         .unwrap_or(30)
-        .clamp(1, 100)
+        .clamp(1, 500)
 }
 
-fn session_user_id(req: &Request) -> Option<String> {
-    let cookie = req.headers().get("cookie")?.to_str().ok()?;
-    let token = cookie
-        .split(';')
-        .map(str::trim)
-        .find_map(|part| part.strip_prefix("tikshorts_session="))?;
-    let secret = std::env::var("AUTH_SECRET")
-        .or_else(|_| std::env::var("DATABASE_URL"))
-        .ok()?;
-    let validation = Validation::new(Algorithm::HS256);
-    decode::<SessionClaims>(
-        token,
-        &DecodingKey::from_secret(secret.as_bytes()),
-        &validation,
+fn youtube_id(raw: &str) -> Option<String> {
+    let value = raw.trim();
+    let candidate = if value.len() == 11 && value.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+        value.to_owned()
+    } else if let Some((_, rest)) = value.split_once("youtu.be/") {
+        rest.split(['?', '&', '#', '/']).next()?.to_owned()
+    } else if let Some((_, rest)) = value.split_once("v=") {
+        rest.split(['&', '#']).next()?.to_owned()
+    } else if let Some((_, rest)) = value.split_once("/embed/") {
+        rest.split(['?', '&', '#', '/']).next()?.to_owned()
+    } else if let Some((_, rest)) = value.split_once("/shorts/") {
+        rest.split(['?', '&', '#', '/']).next()?.to_owned()
+    } else {
+        return None;
+    };
+    if candidate.len() == 11 && candidate.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+        Some(candidate)
+    } else {
+        None
+    }
+}
+
+async fn create_video(req: Request) -> Result<Response<ResponseBody>, Error> {
+    let db = super::common::pool().await?;
+    let Some(user) = super::common::current_user(&req, &db).await? else {
+        return super::common::error(401, "Bạn cần đăng nhập để đăng video.");
+    };
+    let input: CreateVideoInput = super::common::read_json(req).await?;
+    let raw = input.url.or(input.yt_id).unwrap_or_default();
+    let Some(yt_id) = youtube_id(&raw) else {
+        return super::common::error(400, "Link YouTube không hợp lệ.");
+    };
+    let description = input.description.unwrap_or_default().trim().chars().take(500).collect::<String>();
+    let row = sqlx::query(
+        "INSERT INTO videos(youtube_id,creator_id,description,music) VALUES($1,$2::uuid,$3,$4) ON CONFLICT(youtube_id) DO NOTHING RETURNING id::text AS id",
     )
-    .ok()
-    .map(|claims| claims.claims.sub)
+    .bind(&yt_id)
+    .bind(&user.id)
+    .bind(if description.is_empty() { "Video mới được đăng lên TikShorts 🎬 #shorts" } else { &description })
+    .bind(format!("Âm thanh gốc - @{}", user.username))
+    .fetch_optional(&db)
+    .await?;
+    let Some(row) = row else {
+        return super::common::error(409, "Video này đã có trên TikShorts.");
+    };
+    use sqlx::Row;
+    super::common::respond(201, json!({ "ok": true, "id": row.try_get::<String,_>("id")? }), None)
 }
 
-async fn handler(req: Request) -> Result<Value, Error> {
+async fn get_feed(req: Request) -> Result<Response<ResponseBody>, Error> {
     let database_url =
         std::env::var("DATABASE_URL").map_err(|_| "DATABASE_URL is not configured")?;
     let pool = PgPoolOptions::new()
-        .max_connections(2)
+        .max_connections(3)
         .acquire_timeout(std::time::Duration::from_secs(10))
         .connect(&database_url)
         .await?;
 
-    let user_id = session_user_id(&req);
+    let user_id = super::common::current_user(&req, &pool)
+        .await?
+        .map(|user| user.id);
     let feed = query_value(&req, "feed").unwrap_or_default();
     let sort = query_value(&req, "sort").unwrap_or_default();
     let book_id = query_value(&req, "bookId");
     let limit = requested_limit(&req);
 
-    // Publish completed Videas uploads into the feed without changing existing records.
+    // Completed Videas uploads are published without modifying their source upload rows.
     sqlx::query(
         r#"
         INSERT INTO videos(videas_asset_id, creator_id, description, music)
@@ -110,6 +143,7 @@ async fn handler(req: Request) -> Result<Value, Error> {
             v.view_count AS "viewCount",
             v.created_at,
             (SELECT COUNT(*)::int FROM likes l WHERE l.video_id = v.id) AS likes,
+            (SELECT COUNT(*)::int FROM comments cm WHERE cm.video_id = v.id) AS "commentCount",
             EXISTS(
               SELECT 1 FROM likes l
               WHERE l.video_id = v.id AND l.user_id = $1::uuid
@@ -177,8 +211,19 @@ async fn handler(req: Request) -> Result<Value, Error> {
     .await?;
 
     pool.close().await;
-    Ok(json!({ "videos": videos }))
+    super::common::respond(200, json!({ "videos": videos }), None)
 }
+
+async fn handler(req: Request) -> Result<Response<ResponseBody>, Error> {
+    match req.method().as_str() {
+        "GET" => get_feed(req).await,
+        "POST" => create_video(req).await,
+        _ => super::common::error(405, "Phương thức không được hỗ trợ."),
+    }
+}
+
+#[path = "common.rs"]
+mod common;
 
 #[tokio::main]
 async fn main() -> Result<(), Error> {
