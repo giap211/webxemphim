@@ -1,5 +1,5 @@
 {
-  "buildCommand": "curl -sSf https://sh.rustup.rs | sh -s -- -y && . \"$HOME/.cargo/env\" && rustup target add wasm32-unknown-unknown && cargo install trunk --locked && cd rust/frontend && trunk build --release",
+  "buildCommand": ". /rust/env && rustup target add wasm32-unknown-unknown && cargo install trunk --locked && cd rust/frontend && trunk build --release",
   "outputDirectory": "rust/frontend/dist",
   "functions": {
     "api/**/*.rs": {
