@@ -634,6 +634,37 @@ fn App() -> impl IntoView {
                         <div class="mb-4 text-center text-lg font-bold">"Hồ sơ"</div>
                         <Show when=move || user.get().is_some() fallback=move || view! { <button class="w-full rounded-full bg-[#fe2c55] p-3 text-sm font-bold" on:click=move |_| { set_profile_open.set(false); set_auth_open.set(true); }>"Đăng nhập / Đăng ký"</button> }>
                             <div class="mb-4 text-center"><div class="font-bold">{move || user.get().map(|u| format!("@{}",u.username)).unwrap_or_default()}</div><div class="mt-1 text-xs text-white/50">{move || profile_data.get().get("stats").map(|s| s.to_string()).unwrap_or_default()}</div></div>
+                            <div class="mb-4 max-h-[35vh] space-y-2 overflow-y-auto">
+                                <For
+                                    each=move || profile_data.get().get("videos").and_then(Value::as_array).cloned().unwrap_or_default()
+                                    key=|item| item.get("id").and_then(Value::as_str).unwrap_or("").to_owned()
+                                    children=move |item| {
+                                        let id = item.get("id").and_then(Value::as_str).unwrap_or("").to_owned();
+                                        let (id_signal, _) = signal(id);
+                                        let title = item.get("description").and_then(Value::as_str).unwrap_or("Video").to_owned();
+                                        view! {
+                                            <div class="flex items-center gap-2 rounded-xl bg-white/5 p-3 text-left text-xs">
+                                                <span class="min-w-0 flex-1 truncate">{title}</span>
+                                                <button class="rounded-full bg-red-500/20 px-3 py-2 text-red-300" on:click=move |_| {
+                                                    let id = id_signal.get();
+                                                    spawn_local(async move {
+                                                        if let Ok(response) = Request::delete(&format!("/api/videos/{id}")).send().await {
+                                                            if response.ok() {
+                                                                if let Ok(profile) = Request::get("/api/profile").send().await {
+                                                                    if let Ok(data) = profile.json::<Value>().await { set_profile_data.set(data); }
+                                                                }
+                                                                if let Ok(feed) = Request::get("/api/videos").send().await {
+                                                                    if let Ok(data) = feed.json::<FeedResponse>().await { set_videos.set(data.videos); }
+                                                                }
+                                                            }
+                                                        }
+                                                    });
+                                                }>"Xóa"</button>
+                                            </div>
+                                        }
+                                    }
+                                />
+                            </div>
                             <button class="w-full rounded-full bg-white/10 p-3 text-sm" on:click=move |_| {
                                 spawn_local(async move { let _ = Request::post("/api/auth/logout").send().await; set_user.set(None); set_profile_open.set(false); });
                             }>"Đăng xuất"</button>
