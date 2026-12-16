@@ -1,0 +1,112 @@
+[package]
+# Native Rust API functions for the Vercel deployment.
+name = "webxemphim-api"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+vercel_runtime = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "postgres", "uuid", "chrono", "json"] }
+jsonwebtoken = "9"
+bcrypt = "0.16"
+http-body-util = "0.1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+hmac = "0.12"
+sha2 = "0.10"
+hex = "0.4"
+url = "2"
+chrono = "0.4"
+uuid = { version = "1", features = ["v4"] }
+
+[[bin]]
+name = "health"
+path = "api/health.rs"
+
+[[bin]]
+name = "videos"
+path = "api/videos.rs"
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+opt-level = "z"
+strip = true
+
+[workspace]
+members = ["rust/frontend"]
+resolver = "2"
+
+[[bin]]
+name = "auth-me"
+path = "api/auth/me.rs"
+
+[[bin]]
+name = "auth-register"
+path = "api/auth/register.rs"
+
+[[bin]]
+name = "auth-login"
+path = "api/auth/login.rs"
+
+[[bin]]
+name = "auth-logout"
+path = "api/auth/logout.rs"
+
+[[bin]]
+name = "video-like"
+path = "api/videos/[id]/like.rs"
+
+[[bin]]
+name = "video-bookmark"
+path = "api/videos/[id]/bookmark.rs"
+
+[[bin]]
+name = "video-comments"
+path = "api/videos/[id]/comments.rs"
+
+[[bin]]
+name = "user-follow"
+path = "api/users/[id]/follow.rs"
+
+[[bin]]
+name = "video-delete"
+path = "api/videos/[id].rs"
+
+[[bin]]
+name = "profile"
+path = "api/profile.rs"
+
+[[bin]]
+name = "history"
+path = "api/history.rs"
+
+[[bin]]
+name = "notifications"
+path = "api/notifications.rs"
+
+[[bin]]
+name = "videas-playback"
+path = "api/videas/playback.rs"
+
+[[bin]]
+name = "apishort"
+path = "api/apishort.rs"
+
+[[bin]]
+name = "series"
+path = "api/series.rs"
+
+[[bin]]
+name = "huangguo"
+path = "api/huangguo.rs"
+
+[[bin]]
+name = "videas-uploads"
+path = "api/videas/uploads.rs"
+
+[[bin]]
+name = "videas-status"
+path = "api/videas/uploads/status.rs"
