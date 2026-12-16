@@ -1,21 +1,27 @@
-name: Rust frontend checks
+name: Rust rewrite checks
 
 on:
   push:
     branches: [rust-rewrite]
     paths:
-      - "rust/frontend/**"
+      - "api/**"
+      - "Cargo.toml"
+      - "rust/**"
       - "rust-toolchain.toml"
+      - "vercel.json"
       - ".github/workflows/rust-frontend.yml"
   pull_request:
     branches: [main]
     paths:
-      - "rust/frontend/**"
+      - "api/**"
+      - "Cargo.toml"
+      - "rust/**"
       - "rust-toolchain.toml"
+      - "vercel.json"
       - ".github/workflows/rust-frontend.yml"
 
 jobs:
-  frontend:
+  rust:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -24,9 +30,11 @@ jobs:
           targets: wasm32-unknown-unknown
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - name: Check formatting
-        run: cargo fmt --manifest-path rust/frontend/Cargo.toml -- --check
-      - name: Check WebAssembly target
+      - name: Format check
+        run: cargo fmt --all -- --check
+      - name: Check Rust API
+        run: cargo check --bins
+      - name: Check Leptos WebAssembly
         run: cargo check --manifest-path rust/frontend/Cargo.toml --target wasm32-unknown-unknown
       - name: Install Trunk
         run: cargo install trunk --locked
