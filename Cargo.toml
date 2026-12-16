@@ -19,6 +19,7 @@ sha2 = "0.10"
 hex = "0.4"
 url = "2"
 chrono = "0.4"
+uuid = { version = "1", features = ["v4"] }
 
 [[bin]]
 name = "health"
@@ -101,3 +102,11 @@ path = "api/series.rs"
 [[bin]]
 name = "huangguo"
 path = "api/huangguo.rs"
+
+[[bin]]
+name = "videas-uploads"
+path = "api/videas/uploads.rs"
+
+[[bin]]
+name = "videas-status"
+path = "api/videas/uploads/status.rs"
