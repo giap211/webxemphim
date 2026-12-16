@@ -1,4 +1,5 @@
 [package]
+# Native Rust API functions for the Vercel deployment.
 name = "webxemphim-api"
 version = "0.1.0"
 edition = "2024"
