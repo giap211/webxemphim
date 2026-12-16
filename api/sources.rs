@@ -603,3 +603,6 @@ async fn sync_apishort_inner(
     eprintln!("APIShort sync: requests={budget}/5, episodes={found_episodes}");
     Ok(())
 }
+
+// Shared source-sync helpers; this no-op entrypoint satisfies Vercel Rust discovery.
+fn main() {}

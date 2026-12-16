@@ -144,3 +144,7 @@ pub fn path_id(req: &Request) -> Option<String> {
 pub fn error(status: u16, message: &str) -> Result<Response<ResponseBody>, Error> {
     respond(status, json!({ "error": message }), None)
 }
+
+// Vercel scans every Rust file under /api as a function entrypoint.
+// This no-op entrypoint keeps the shared helper module compilable by its scanner.
+fn main() {}

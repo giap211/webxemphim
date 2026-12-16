@@ -110,3 +110,11 @@ path = "api/videas/uploads.rs"
 [[bin]]
 name = "videas-status"
 path = "api/videas/uploads/status.rs"
+
+[[bin]]
+name = "common"
+path = "api/common.rs"
+
+[[bin]]
+name = "sources"
+path = "api/sources.rs"
