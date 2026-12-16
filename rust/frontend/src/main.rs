@@ -190,6 +190,7 @@ fn VideoCard(
     on_comment: Callback<String>,
     on_bookmark: Callback<String>,
     on_follow: Callback<String>,
+    on_series: Callback<String>,
 ) -> impl IntoView {
     let video_id = video.id.clone();
     let media = if let Some(yt_id) = video.yt_id.clone() {
@@ -269,8 +270,7 @@ fn VideoCard(
                 <Show when=move || book_id_signal.get().is_some()>
                     <button class="mt-3 rounded-full border border-white/40 bg-black/35 px-3 py-2 text-xs font-semibold backdrop-blur-md" on:click=move |_| {
                         let id = book_id_signal.get().unwrap_or_default();
-                        let url = format!("/api/huangguo?mode=episodes&id={id}");
-                        spawn_local(async move { let _ = Request::get(&url).send().await; });
+                        on_series.run(id);
                     }>"Xem toàn bộ phim" <span>{episode_count}" tập"</span></button>
                 </Show>
             </div>
@@ -420,6 +420,29 @@ fn App() -> impl IntoView {
             }
         });
     });
+    let series_action = Callback::new(move |book_id: String| {
+        let set_videos = set_videos;
+        let set_active_id = set_active_id;
+        let set_notice = set_notice;
+        spawn_local(async move {
+            if book_id.starts_with("hg-") {
+                let detail = format!("/api/huangguo?mode=episodes&id={book_id}");
+                let _ = Request::get(&detail).send().await;
+            }
+            let url = format!("/api/videos?bookId={book_id}&limit=500");
+            if let Ok(response) = Request::get(&url).send().await {
+                if response.ok() {
+                    if let Ok(feed) = response.json::<FeedResponse>().await {
+                        let first = feed.videos.first().map(|v| v.id.clone()).unwrap_or_default();
+                        set_videos.set(feed.videos);
+                        set_active_id.set(first);
+                        set_notice.set(String::new());
+                    }
+                }
+            }
+        });
+    });
+
     let follow_action = Callback::new(move |id: String| {
         let set_videos = set_videos;
         let set_toast = set_toast;
@@ -488,6 +511,7 @@ fn App() -> impl IntoView {
                             on_comment=comment_action
                             on_bookmark=bookmark_action
                             on_follow=follow_action
+                            on_series=series_action
                         />
                     }
                 />
