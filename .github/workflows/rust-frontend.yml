@@ -1,0 +1,35 @@
+name: Rust frontend checks
+
+on:
+  push:
+    branches: [rust-rewrite]
+    paths:
+      - "rust/frontend/**"
+      - "rust-toolchain.toml"
+      - ".github/workflows/rust-frontend.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "rust/frontend/**"
+      - "rust-toolchain.toml"
+      - ".github/workflows/rust-frontend.yml"
+
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Check formatting
+        run: cargo fmt --manifest-path rust/frontend/Cargo.toml -- --check
+      - name: Check WebAssembly target
+        run: cargo check --manifest-path rust/frontend/Cargo.toml --target wasm32-unknown-unknown
+      - name: Install Trunk
+        run: cargo install trunk --locked
+      - name: Build Leptos frontend
+        working-directory: rust/frontend
+        run: trunk build --release
