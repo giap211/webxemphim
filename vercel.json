@@ -17,18 +17,6 @@
       "runtime": "vercel-rust@4.0.9",
       "maxDuration": 60
     },
-    "api/videos/[id].rs": {
-      "runtime": "vercel-rust@4.0.9",
-      "maxDuration": 60
-    },
-    "api/videos/[id]/*.rs": {
-      "runtime": "vercel-rust@4.0.9",
-      "maxDuration": 60
-    },
-    "api/users/[id]/follow.rs": {
-      "runtime": "vercel-rust@4.0.9",
-      "maxDuration": 60
-    },
     "api/profile.rs": {
       "runtime": "vercel-rust@4.0.9",
       "maxDuration": 60
@@ -41,18 +29,6 @@
       "runtime": "vercel-rust@4.0.9",
       "maxDuration": 60
     },
-    "api/videas/playback.rs": {
-      "runtime": "vercel-rust@4.0.9",
-      "maxDuration": 60
-    },
-    "api/videas/uploads.rs": {
-      "runtime": "vercel-rust@4.0.9",
-      "maxDuration": 60
-    },
-    "api/videas/uploads/status.rs": {
-      "runtime": "vercel-rust@4.0.9",
-      "maxDuration": 60
-    },
     "api/apishort.rs": {
       "runtime": "vercel-rust@4.0.9",
       "maxDuration": 60
@@ -62,6 +38,22 @@
       "maxDuration": 60
     },
     "api/huangguo.rs": {
+      "runtime": "vercel-rust@4.0.9",
+      "maxDuration": 60
+    },
+    "api/videos/**": {
+      "runtime": "vercel-rust@4.0.9",
+      "maxDuration": 60
+    },
+    "api/users/**": {
+      "runtime": "vercel-rust@4.0.9",
+      "maxDuration": 60
+    },
+    "api/videas/**": {
+      "runtime": "vercel-rust@4.0.9",
+      "maxDuration": 60
+    },
+    "api/auth/**": {
       "runtime": "vercel-rust@4.0.9",
       "maxDuration": 60
     }
