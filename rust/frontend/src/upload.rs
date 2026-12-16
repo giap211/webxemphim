@@ -89,12 +89,18 @@ async fn perform_upload(
         }
         if let Ok(Some(value)) = head.headers().get("Upload-Offset") {
             if let Ok(server_offset) = value.parse::<u64>() {
-                if server_offset <= size { offset = server_offset; }
+                if server_offset <= size {
+                    offset = server_offset;
+                }
             }
         }
-        if offset >= size { break; }
+        if offset >= size {
+            break;
+        }
         let end = (offset + chunk_size).min(size);
-        let chunk = file.slice_with_f64_and_f64(offset as f64, end as f64).map_err(js_err)?;
+        let chunk = file
+            .slice_with_f64_and_f64(offset as f64, end as f64)
+            .map_err(js_err)?;
         let body: &JsValue = chunk.as_ref();
         let result = raw_upload(
             &url,
@@ -103,14 +109,21 @@ async fn perform_upload(
             Some(offset),
             Some(body),
             Some("application/offset+octet-stream"),
-        ).await?;
+        )
+        .await?;
         if !result.ok() {
             failures += 1;
-            if failures > 3 { return Err(format!("Videas từ chối chunk ({}).", result.status())); }
+            if failures > 3 {
+                return Err(format!("Videas từ chối chunk ({}).", result.status()));
+            }
             continue;
         }
         failures = 0;
-        offset = result.headers().get("Upload-Offset").ok().flatten()
+        offset = result
+            .headers()
+            .get("Upload-Offset")
+            .ok()
+            .flatten()
             .and_then(|value| value.parse::<u64>().ok())
             .filter(|value| *value > offset)
             .unwrap_or(end);
