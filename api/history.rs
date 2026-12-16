@@ -21,7 +21,7 @@ async fn handler(
         }
         return common::respond(200, json!({ "ok": true }), None);
     };
-    if req.method() == http::Method::GET {
+    if req.method().as_str() == "GET" {
         let history: serde_json::Value = sqlx::query_scalar("SELECT COALESCE(json_agg(row_to_json(x) ORDER BY x.updated_at DESC),'[]'::json) FROM (SELECT v.id::text AS id,v.youtube_id,v.description,v.music,u.username,u.avatar,h.watch_seconds,h.updated_at FROM watch_history h JOIN videos v ON v.id=h.video_id JOIN users u ON u.id=v.creator_id WHERE h.user_id=$1::uuid ORDER BY h.updated_at DESC LIMIT 50) x")
             .bind(&user.id).fetch_one(&db).await?;
         return common::respond(200, json!({ "history": history }), None);
