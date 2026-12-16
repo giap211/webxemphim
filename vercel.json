@@ -5,7 +5,63 @@
   "buildCommand": ". /rust/env && rustup target add wasm32-unknown-unknown && cargo install trunk --locked && cd rust/frontend && trunk build --release",
   "outputDirectory": "rust/frontend/dist",
   "functions": {
-    "api/**/*.rs": {
+    "api/health.rs": {
+      "runtime": "vercel-rust@4.0.9",
+      "maxDuration": 60
+    },
+    "api/videos.rs": {
+      "runtime": "vercel-rust@4.0.9",
+      "maxDuration": 60
+    },
+    "api/auth/*.rs": {
+      "runtime": "vercel-rust@4.0.9",
+      "maxDuration": 60
+    },
+    "api/videos/[id].rs": {
+      "runtime": "vercel-rust@4.0.9",
+      "maxDuration": 60
+    },
+    "api/videos/[id]/*.rs": {
+      "runtime": "vercel-rust@4.0.9",
+      "maxDuration": 60
+    },
+    "api/users/[id]/follow.rs": {
+      "runtime": "vercel-rust@4.0.9",
+      "maxDuration": 60
+    },
+    "api/profile.rs": {
+      "runtime": "vercel-rust@4.0.9",
+      "maxDuration": 60
+    },
+    "api/history.rs": {
+      "runtime": "vercel-rust@4.0.9",
+      "maxDuration": 60
+    },
+    "api/notifications.rs": {
+      "runtime": "vercel-rust@4.0.9",
+      "maxDuration": 60
+    },
+    "api/videas/playback.rs": {
+      "runtime": "vercel-rust@4.0.9",
+      "maxDuration": 60
+    },
+    "api/videas/uploads.rs": {
+      "runtime": "vercel-rust@4.0.9",
+      "maxDuration": 60
+    },
+    "api/videas/uploads/status.rs": {
+      "runtime": "vercel-rust@4.0.9",
+      "maxDuration": 60
+    },
+    "api/apishort.rs": {
+      "runtime": "vercel-rust@4.0.9",
+      "maxDuration": 60
+    },
+    "api/series.rs": {
+      "runtime": "vercel-rust@4.0.9",
+      "maxDuration": 60
+    },
+    "api/huangguo.rs": {
       "runtime": "vercel-rust@4.0.9",
       "maxDuration": 60
     }
