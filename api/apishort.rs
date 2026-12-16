@@ -171,7 +171,13 @@ fn expiry_epoch(item: Option<&Value>) -> i64 {
                 return raw;
             }
         }
-        for key in ["expires", "expires_at", "expiresAt", "expire_time", "expireTime"] {
+        for key in [
+            "expires",
+            "expires_at",
+            "expiresAt",
+            "expire_time",
+            "expireTime",
+        ] {
             if let Some(raw) = item.get(key).and_then(Value::as_str) {
                 if let Ok(parsed) = chrono::DateTime::parse_from_rfc3339(raw) {
                     return parsed.timestamp();

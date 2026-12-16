@@ -126,32 +126,60 @@ fn clean(raw: &str) -> String {
 }
 
 fn has_vietnamese_metadata(value: &Value, depth: usize) -> bool {
-    if depth > 7 { return false; }
+    if depth > 7 {
+        return false;
+    }
     match value {
         Value::Object(map) => {
             for (key, child) in map {
                 let key = key.to_lowercase();
-                if ["lang", "language", "locale", "audio", "dub", "voice", "subtitle", "caption", "translation"].iter().any(|part| key.contains(part)) {
-                    let text = child.as_str().map(str::to_lowercase).unwrap_or_else(|| child.to_string().to_lowercase());
+                if [
+                    "lang",
+                    "language",
+                    "locale",
+                    "audio",
+                    "dub",
+                    "voice",
+                    "subtitle",
+                    "caption",
+                    "translation",
+                ]
+                .iter()
+                .any(|part| key.contains(part))
+                {
+                    let text = child
+                        .as_str()
+                        .map(str::to_lowercase)
+                        .unwrap_or_else(|| child.to_string().to_lowercase());
                     if ["vi", "vie", "vietnamese"].contains(&text.as_str())
-                        || text.contains("vietnamese") || text.contains("tiếng việt")
-                        || text.contains("lồng tiếng") || text.contains("vietsub") || text.contains("viet sub") {
+                        || text.contains("vietnamese")
+                        || text.contains("tiếng việt")
+                        || text.contains("lồng tiếng")
+                        || text.contains("vietsub")
+                        || text.contains("viet sub")
+                    {
                         return true;
                     }
                 }
-                if (child.is_object() || child.is_array()) && has_vietnamese_metadata(child, depth + 1) {
+                if (child.is_object() || child.is_array())
+                    && has_vietnamese_metadata(child, depth + 1)
+                {
                     return true;
                 }
             }
             false
         }
-        Value::Array(items) => items.iter().any(|child| has_vietnamese_metadata(child, depth + 1)),
+        Value::Array(items) => items
+            .iter()
+            .any(|child| has_vietnamese_metadata(child, depth + 1)),
         _ => false,
     }
 }
 
 fn is_vietnamese(item: &Value) -> bool {
-    let data = serde_json::to_string(item).unwrap_or_default().to_lowercase();
+    let data = serde_json::to_string(item)
+        .unwrap_or_default()
+        .to_lowercase();
     has_vietnamese_metadata(item, 0)
         || data.contains("lồng tiếng")
         || data.contains("vietsub")
