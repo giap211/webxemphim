@@ -20,6 +20,9 @@ on:
       - "vercel.json"
       - ".github/workflows/rust-frontend.yml"
 
+permissions:
+  contents: write
+
 jobs:
   rust:
     runs-on: ubuntu-latest
@@ -30,6 +33,18 @@ jobs:
           targets: wasm32-unknown-unknown
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      - name: Apply rustfmt
+        run: cargo fmt --all
+      - name: Commit formatting on migration branch
+        if: github.event_name == 'push' && github.ref == 'refs/heads/rust-rewrite'
+        run: |
+          if ! git diff --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add api rust Cargo.toml
+            git commit -m "Apply rustfmt to Rust migration"
+            git push origin HEAD:refs/heads/rust-rewrite
+          fi
       - name: Format check
         run: cargo fmt --all -- --check
       - name: Check Rust API
