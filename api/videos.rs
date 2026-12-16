@@ -56,14 +56,14 @@ fn youtube_id(raw: &str) -> Option<String> {
 }
 
 async fn create_video(req: Request) -> Result<Response<ResponseBody>, Error> {
-    let db = super::common::pool().await?;
-    let Some(user) = super::common::current_user(&req, &db).await? else {
-        return super::common::error(401, "Bạn cần đăng nhập để đăng video.");
+    let db = common::pool().await?;
+    let Some(user) = common::current_user(&req, &db).await? else {
+        return common::error(401, "Bạn cần đăng nhập để đăng video.");
     };
-    let input: CreateVideoInput = super::common::read_json(req).await?;
+    let input: CreateVideoInput = common::read_json(req).await?;
     let raw = input.url.or(input.yt_id).unwrap_or_default();
     let Some(yt_id) = youtube_id(&raw) else {
-        return super::common::error(400, "Link YouTube không hợp lệ.");
+        return common::error(400, "Link YouTube không hợp lệ.");
     };
     let description = input.description.unwrap_or_default().trim().chars().take(500).collect::<String>();
     let row = sqlx::query(
@@ -76,10 +76,10 @@ async fn create_video(req: Request) -> Result<Response<ResponseBody>, Error> {
     .fetch_optional(&db)
     .await?;
     let Some(row) = row else {
-        return super::common::error(409, "Video này đã có trên TikShorts.");
+        return common::error(409, "Video này đã có trên TikShorts.");
     };
     use sqlx::Row;
-    super::common::respond(201, json!({ "ok": true, "id": row.try_get::<String,_>("id")? }), None)
+    common::respond(201, json!({ "ok": true, "id": row.try_get::<String,_>("id")? }), None)
 }
 
 async fn get_feed(req: Request) -> Result<Response<ResponseBody>, Error> {
@@ -91,7 +91,7 @@ async fn get_feed(req: Request) -> Result<Response<ResponseBody>, Error> {
         .connect(&database_url)
         .await?;
 
-    let user_id = super::common::current_user(&req, &pool)
+    let user_id = common::current_user(&req, &pool)
         .await?
         .map(|user| user.id);
     let feed = query_value(&req, "feed").unwrap_or_default();
@@ -211,14 +211,14 @@ async fn get_feed(req: Request) -> Result<Response<ResponseBody>, Error> {
     .await?;
 
     pool.close().await;
-    super::common::respond(200, json!({ "videos": videos }), None)
+    common::respond(200, json!({ "videos": videos }), None)
 }
 
 async fn handler(req: Request) -> Result<Response<ResponseBody>, Error> {
     match req.method().as_str() {
         "GET" => get_feed(req).await,
         "POST" => create_video(req).await,
-        _ => super::common::error(405, "Phương thức không được hỗ trợ."),
+        _ => common::error(405, "Phương thức không được hỗ trợ."),
     }
 }
 
