@@ -246,8 +246,7 @@ fn VideoCard(
     let id_for_comment = video_id.clone();
     let id_for_bookmark = video_id.clone();
     let creator_for_follow = video.creator_id.clone();
-    let creator_for_show = creator_for_follow.clone();
-    let creator_for_click = creator_for_follow.clone();
+    let (creator_id_signal, _) = signal(creator_for_follow);
     let username = video.username.clone();
     let description = video.description.clone();
     let music = video.music.clone();
@@ -258,8 +257,7 @@ fn VideoCard(
     let following = video.is_following;
     let episode_count = video.episode_count;
     let book_id = video.reelshort_book_id.clone();
-    let book_id_for_show = book_id.clone();
-    let book_id_for_click = book_id.clone();
+    let (book_id_signal, _) = signal(book_id);
     view! {
         <article class="video-item" on:dblclick=move |_| on_like.run(id_for_double.clone())>
             {media}
@@ -268,9 +266,9 @@ fn VideoCard(
                 <div class="font-bold text-sm drop-shadow">{username}</div>
                 <p class="mt-2 text-sm leading-5 drop-shadow">{description}</p>
                 <p class="mt-2 text-xs text-white/80 marquee-container"><span class="marquee-text"><i class="fa-solid fa-music mr-2"></i>{music}</span></p>
-                <Show when=move || book_id_for_show.is_some()>
+                <Show when=move || book_id_signal.get().is_some()>
                     <button class="mt-3 rounded-full border border-white/40 bg-black/35 px-3 py-2 text-xs font-semibold backdrop-blur-md" on:click=move |_| {
-                        let id = book_id_for_click.clone().unwrap_or_default();
+                        let id = book_id_signal.get().unwrap_or_default();
                         let url = format!("/api/huangguo?mode=episodes&id={id}");
                         spawn_local(async move { let _ = Request::get(&url).send().await; });
                     }>"Xem toàn bộ phim" <span>{episode_count}" tập"</span></button>
@@ -289,8 +287,8 @@ fn VideoCard(
                     <i class=if bookmarked { "fa-solid fa-bookmark text-xl text-yellow-300" } else { "fa-regular fa-bookmark text-xl" }></i>
                     <span class="text-[11px]">"Lưu"</span>
                 </button>
-                <Show when=move || !following && !creator_for_show.is_empty()>
-                    <button class="w-8 h-8 rounded-full bg-[#fe2c55] text-white" aria-label="Theo dõi" on:click=move |_| on_follow.run(creator_for_click.clone())>
+                <Show when=move || !following && !creator_id_signal.get().is_empty()>
+                    <button class="w-8 h-8 rounded-full bg-[#fe2c55] text-white" aria-label="Theo dõi" on:click=move |_| on_follow.run(creator_id_signal.get())>
                         <i class="fa-solid fa-plus"></i>
                     </button>
                 </Show>
@@ -479,20 +477,20 @@ fn App() -> impl IntoView {
                     <div class="absolute inset-0 flex items-center justify-center px-8 text-center text-sm text-white/70">{move || notice.get()}</div>
                 </Show>
                 <For
-                    each=move || videos.get().into_iter().enumerate().collect::<Vec<_>>()
-                    key=|entry| entry.1.id.clone()
-                    let:entry
-                >
-                    <VideoCard
-                        video=entry.1.clone()
-                        active_id=active_id
-                        muted_state=muted
-                        on_like=like_action
-                        on_comment=comment_action
-                        on_bookmark=bookmark_action
-                        on_follow=follow_action
-                    />
-                </For>
+                    each=move || videos.get()
+                    key=|video| video.id.clone()
+                    children=move |video| view! {
+                        <VideoCard
+                            video=video
+                            active_id=active_id
+                            muted_state=muted
+                            on_like=like_action
+                            on_comment=comment_action
+                            on_bookmark=bookmark_action
+                            on_follow=follow_action
+                        />
+                    }
+                />
             </section>
             <nav class="liquid-glass-dock" aria-label="Điều hướng chính">
                 <button class="glass-nav-item active" on:click=move |_| { set_tab.set("foryou".into()); refresh_feed.run(()); }><i class="fa-solid fa-house"></i><span class="text-[10px]">Home</span></button>
@@ -597,7 +595,7 @@ fn App() -> impl IntoView {
                         <input class="mb-3 w-full rounded-xl bg-white/10 p-3 text-sm text-white outline-none" placeholder="Tên tài khoản" prop:value=move || auth_username.get() on:input=move |ev| set_auth_username.set(event_target_value(&ev)) />
                         <input type="password" class="mb-4 w-full rounded-xl bg-white/10 p-3 text-sm text-white outline-none" placeholder="Mật khẩu" prop:value=move || auth_password.get() on:input=move |ev| set_auth_password.set(event_target_value(&ev)) />
                         <button type="submit" class="w-full rounded-full bg-[#fe2c55] p-3 text-sm font-bold">{move || if registering.get() { "Đăng ký" } else { "Đăng nhập" }}</button>
-                        <button type="button" class="mt-3 w-full text-xs text-white/60" on:click=move |_| registering.update(|v| *v = !*v)>{move || if registering.get() { "Đã có tài khoản? Đăng nhập" } else { "Chưa có tài khoản? Đăng ký" }}</button>
+                        <button type="button" class="mt-3 w-full text-xs text-white/60" on:click=move |_| set_registering.update(|v| *v = !*v)>{move || if registering.get() { "Đã có tài khoản? Đăng nhập" } else { "Chưa có tài khoản? Đăng ký" }}</button>
                     </form>
                 </div>
             </Show>
