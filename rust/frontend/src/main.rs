@@ -4,6 +4,7 @@ use serde::Deserialize;
 use wasm_bindgen_futures::spawn_local;
 
 #[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Video {
     id: String,
     #[serde(default)]
@@ -94,5 +95,5 @@ fn App() -> impl IntoView {
 }
 
 fn main() {
-    mount::mount_to_body(App);
+    mount::mount_to_body(|| view! { <App/> });
 }
