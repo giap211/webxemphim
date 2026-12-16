@@ -47,3 +47,35 @@ path = "api/auth/login.rs"
 [[bin]]
 name = "auth-logout"
 path = "api/auth/logout.rs"
+
+[[bin]]
+name = "video-like"
+path = "api/videos/[id]/like.rs"
+
+[[bin]]
+name = "video-bookmark"
+path = "api/videos/[id]/bookmark.rs"
+
+[[bin]]
+name = "video-comments"
+path = "api/videos/[id]/comments.rs"
+
+[[bin]]
+name = "user-follow"
+path = "api/users/[id]/follow.rs"
+
+[[bin]]
+name = "video-delete"
+path = "api/videos/[id].rs"
+
+[[bin]]
+name = "profile"
+path = "api/profile.rs"
+
+[[bin]]
+name = "history"
+path = "api/history.rs"
+
+[[bin]]
+name = "notifications"
+path = "api/notifications.rs"
