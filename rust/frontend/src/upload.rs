@@ -79,60 +79,44 @@ async fn perform_upload(
         .filter(|v| *v > 0)
         .ok_or("Thiếu giới hạn chunk.")?;
     let size = file.size() as u64;
-    if size <= max {
-        let body: &JsValue = file.as_ref();
-        let result = raw_upload(&url, "PUT", &token, None, Some(body), Some(&mime)).await?;
+    let chunk_size = max.min(10 * 1024 * 1024).max(1);
+    let mut offset = 0u64;
+    let mut failures = 0u8;
+    while offset < size {
+        let head = raw_upload(&url, "HEAD", &token, None, None, None).await?;
+        if !head.ok() {
+            return Err("Không đọc được trạng thái upload Videas.".into());
+        }
+        if let Ok(Some(value)) = head.headers().get("Upload-Offset") {
+            if let Ok(server_offset) = value.parse::<u64>() {
+                if server_offset <= size { offset = server_offset; }
+            }
+        }
+        if offset >= size { break; }
+        let end = (offset + chunk_size).min(size);
+        let chunk = file.slice_with_f64_and_f64(offset as f64, end as f64).map_err(js_err)?;
+        let body: &JsValue = chunk.as_ref();
+        let result = raw_upload(
+            &url,
+            "PATCH",
+            &token,
+            Some(offset),
+            Some(body),
+            Some("application/offset+octet-stream"),
+        ).await?;
         if !result.ok() {
-            return Err(format!("Upload lỗi HTTP {}.", result.status()));
+            failures += 1;
+            if failures > 3 { return Err(format!("Videas từ chối chunk ({}).", result.status())); }
+            continue;
         }
-        progress.set(100);
-    } else {
-        let chunk_size = max.min(10 * 1024 * 1024).max(1);
-        let mut offset = 0u64;
-        while offset < size {
-            let head = raw_upload(&url, "HEAD", &token, None, None, None).await?;
-            if !head.ok() {
-                return Err("Không đọc được trạng thái upload Videas.".into());
-            }
-            if let Ok(Some(v)) = head.headers().get("Upload-Offset") {
-                if let Ok(n) = v.parse::<u64>() {
-                    if n <= size {
-                        offset = n;
-                    }
-                }
-            }
-            if offset >= size {
-                break;
-            }
-            let end = (offset + chunk_size).min(size);
-            let chunk = file
-                .slice_with_f64_and_f64(offset as f64, end as f64)
-                .map_err(js_err)?;
-            let body: &JsValue = chunk.as_ref();
-            let result = raw_upload(
-                &url,
-                "PATCH",
-                &token,
-                Some(offset),
-                Some(body),
-                Some("application/offset+octet-stream"),
-            )
-            .await?;
-            if !result.ok() {
-                return Err(format!("Videas từ chối chunk ({}).", result.status()));
-            }
-            offset = result
-                .headers()
-                .get("Upload-Offset")
-                .ok()
-                .flatten()
-                .and_then(|v| v.parse().ok())
-                .filter(|v| *v > offset)
-                .unwrap_or(end);
-            progress.set(((offset as f64 / size as f64) * 100.0).round().min(99.0) as u32);
-        }
-        progress.set(100);
+        failures = 0;
+        offset = result.headers().get("Upload-Offset").ok().flatten()
+            .and_then(|value| value.parse::<u64>().ok())
+            .filter(|value| *value > offset)
+            .unwrap_or(end);
+        progress.set(((offset as f64 / size as f64) * 100.0).round().min(99.0) as u32);
     }
+    progress.set(100);
     let _ = Request::get("/api/videas/uploads/status?force=1")
         .send()
         .await;
