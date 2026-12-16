@@ -4,6 +4,8 @@ use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use wasm_bindgen_futures::spawn_local;
+mod upload;
+use upload::UploadPage;
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -319,6 +321,8 @@ fn App() -> impl IntoView {
     let (inbox_open, set_inbox_open) = signal(false);
     let (inbox_data, set_inbox_data) = signal(Value::Null);
     let (toast, set_toast) = signal(String::new());
+    let (upload_open, set_upload_open) = signal(false);
+    let close_upload = Callback::new(move |_: ()| set_upload_open.set(false));
 
     let refresh_feed = Callback::new(move |_: ()| {
         let set_videos = set_videos;
@@ -590,6 +594,7 @@ fn App() -> impl IntoView {
                         });
                     }>
                         <h2 class="mb-4 text-lg font-bold">"Thêm video YouTube"</h2>
+                        <button type="button" class="mb-3 w-full rounded-xl border border-cyan-300/25 bg-cyan-300/10 p-3 text-xs font-semibold text-cyan-100" on:click=move |_| { set_add_open.set(false); set_upload_open.set(true); }><i class="fa-solid fa-cloud-arrow-up mr-2"></i>"Tải video từ thiết bị lên Videas"</button>
                         <input class="mb-3 w-full rounded-xl bg-white/10 p-3 text-sm text-white outline-none" placeholder="Dán link YouTube…" prop:value=move || add_url.get() on:input=move |ev| set_add_url.set(event_target_value(&ev)) />
                         <textarea class="mb-4 w-full rounded-xl bg-white/10 p-3 text-sm text-white outline-none" placeholder="Mô tả video…" prop:value=move || add_description.get() on:input=move |ev| set_add_description.set(event_target_value(&ev))></textarea>
                         <div class="flex gap-2"><button type="button" class="flex-1 rounded-full bg-white/10 p-3 text-sm" on:click=move |_| set_add_open.set(false)>"Hủy"</button><button type="submit" class="flex-1 rounded-full bg-[#fe2c55] p-3 text-sm font-bold">"Đăng video"</button></div>
@@ -682,6 +687,7 @@ fn App() -> impl IntoView {
                 </div>
             </Show>
 
+            <Show when=move || upload_open.get()><UploadPage on_close=close_upload /></Show>
             <Show when=move || !toast.get().is_empty()>
                 <div class="absolute top-20 left-6 right-6 z-[70] rounded-xl bg-black/80 p-3 text-center text-sm text-white shadow-xl">{move || toast.get()}</div>
             </Show>
