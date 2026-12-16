@@ -2,6 +2,7 @@
 mod common;
 use serde::Deserialize;
 use serde_json::json;
+use sqlx::Row;
 use vercel_runtime::{Error, Request, run, service_fn};
 
 #[derive(Deserialize)]

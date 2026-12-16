@@ -3,6 +3,7 @@ mod common;
 use bcrypt::{DEFAULT_COST, hash};
 use serde::Deserialize;
 use serde_json::json;
+use sqlx::Row;
 use vercel_runtime::{Error, Request, run, service_fn};
 
 #[derive(Deserialize)]

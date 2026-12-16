@@ -1,4 +1,5 @@
 use gloo_net::http::Request;
+use leptos::mount::mount_to_body;
 use leptos::prelude::*;
 use serde::Deserialize;
 use wasm_bindgen_futures::spawn_local;
@@ -99,5 +100,5 @@ fn App() -> impl IntoView {
 }
 
 fn main() {
-    mount::mount_to_body(|| view! { <App/> });
+    mount_to_body(|| view! { <App/> });
 }

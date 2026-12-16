@@ -1,7 +1,6 @@
 #[path = "common.rs"]
 mod common;
 use serde_json::{Value, json};
-use sqlx::Row;
 use vercel_runtime::{Error, Request, run, service_fn};
 
 async fn handler(req: Request) -> Result<vercel_runtime::Response<vercel_runtime::ResponseBody>, Error> {

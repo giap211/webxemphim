@@ -10,7 +10,7 @@ struct Input { #[serde(rename = "videoId")] video_id: String, seconds: Option<i6
 async fn handler(req: Request) -> Result<vercel_runtime::Response<vercel_runtime::ResponseBody>, Error> {
     let db = common::pool().await?;
     let Some(user) = common::current_user(&req, &db).await? else {
-        if req.method() == http::Method::GET { return common::respond(200, json!({ "history": [] }), None); }
+        if req.method().as_str() == "GET" { return common::respond(200, json!({ "history": [] }), None); }
         return common::respond(200, json!({ "ok": true }), None);
     };
     if req.method() == http::Method::GET {
