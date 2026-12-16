@@ -109,8 +109,7 @@ async fn get_feed(req: Request) -> Result<Response<ResponseBody>, Error> {
         .connect(&database_url)
         .await?;
 
-    sources::sync_huangguo_feed(&pool).await;
-    sources::sync_apishort_feed(&pool).await;
+    let _ = tokio::join!(sources::sync_huangguo_feed(&pool), sources::sync_apishort_feed(&pool));
 
     let user_id = common::current_user(&req, &pool).await?.map(|user| user.id);
     let feed = query_value(&req, "feed").unwrap_or_default();

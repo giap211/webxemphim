@@ -279,7 +279,7 @@ pub async fn sync_huangguo_feed(pool: &PgPool) {
 async fn sync_huangguo_inner(
     pool: &PgPool,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let client = Client::new();
+    let client = Client::builder().timeout(std::time::Duration::from_secs(8)).build()?;
     let creator_id: String = sqlx::query_scalar("INSERT INTO users(username,avatar,bio) VALUES('huangguo_official','https://placehold.co/100x100/25252b/ffffff?text=HG','Phim ngắn từ Huangguo') ON CONFLICT(username) DO UPDATE SET bio=EXCLUDED.bio RETURNING id::text")
         .fetch_one(pool).await?;
     let page = (Utc::now().timestamp() / 1800 % 12 + 1).max(1);
@@ -375,7 +375,7 @@ async fn sync_apishort_inner(
     else {
         return Ok(());
     };
-    let client = Client::new();
+    let client = Client::builder().timeout(std::time::Duration::from_secs(8)).build()?;
     let creator_id: String = sqlx::query_scalar("INSERT INTO users(username,avatar,bio) VALUES('apishort_ai_cn','https://placehold.co/100x100/fe2c55/ffffff?text=AI','Hoạt hình Trung Quốc · APIShort / ShortMax') ON CONFLICT(username) DO UPDATE SET bio=EXCLUDED.bio RETURNING id::text")
         .fetch_one(pool).await?;
     let catalog_index =
