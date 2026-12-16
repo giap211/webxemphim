@@ -357,6 +357,8 @@ fn VideoCard(
 fn App() -> impl IntoView {
     let (videos, set_videos) = signal(Vec::<Video>::new());
     let (notice, set_notice) = signal("Đang tải bảng tin…".to_string());
+    let (search_open, set_search_open) = signal(false);
+    let (search_query, set_search_query) = signal(String::new());
     let (tab, set_tab) = signal("foryou".to_string());
     let (muted, set_muted) = signal(true);
     let (active_id, set_active_id) = signal(String::new());
@@ -537,7 +539,7 @@ fn App() -> impl IntoView {
     view! {
         <main class="app-container">
             <header class="absolute top-0 left-0 right-0 z-30 pt-4 pb-6 px-4 flex items-center justify-between gradient-top pointer-events-none">
-                <button class="pointer-events-auto w-9 h-9 rounded-full bg-white/15 backdrop-blur-md border border-white/20 flex items-center justify-center text-white/95" aria-label="Tìm kiếm" on:click=move |_| { set_tab.set("discover".into()); }>
+                <button class="pointer-events-auto w-9 h-9 rounded-full bg-white/15 backdrop-blur-md border border-white/20 flex items-center justify-center text-white/95" aria-label="Tìm kiếm" on:click=move |_| { set_search_open.set(true); }>
                     <i class="fa-solid fa-magnifying-glass text-sm"></i>
                 </button>
                 <div class="pointer-events-auto flex items-center gap-4 text-[15px] font-semibold">
@@ -548,6 +550,40 @@ fn App() -> impl IntoView {
                     <i class=move || if muted.get() { "fa-solid fa-volume-xmark" } else { "fa-solid fa-volume-high" }></i>
                 </button>
             </header>
+            <Show when=move || search_open.get()>
+                <div class="absolute inset-0 z-[65] bg-black/80 p-5 pt-20">
+                    <form class="mx-auto flex w-full max-w-md gap-2" on:submit=move |ev| {
+                        ev.prevent_default();
+                        let query = search_query.get().trim().to_string();
+                        if query.is_empty() { return; }
+                        let encoded = js_sys::encode_uri_component(&query).as_string().unwrap_or_default();
+                        let set_videos = set_videos;
+                        let set_active_id = set_active_id;
+                        let set_notice = set_notice;
+                        spawn_local(async move {
+                            match Request::get(&format!("/api/videos?search={encoded}&limit=100")).send().await {
+                                Ok(response) if response.ok() => match response.json::<FeedResponse>().await {
+                                    Ok(feed) => {
+                                        let first = feed.videos.first().map(|v| v.id.clone()).unwrap_or_default();
+                                        let count = feed.videos.len();
+                                        set_videos.set(feed.videos);
+                                        set_active_id.set(first);
+                                        set_notice.set(if count == 0 { "Không tìm thấy video phù hợp.".into() } else { String::new() });
+                                        set_search_open.set(false);
+                                    }
+                                    Err(_) => set_notice.set("Không đọc được kết quả tìm kiếm.".into()),
+                                },
+                                _ => set_notice.set("Không thể tìm kiếm lúc này.".into()),
+                            }
+                        });
+                    }>
+                        <input autofocus=true class="min-w-0 flex-1 rounded-full border border-white/20 bg-[#17171b] px-4 py-3 text-sm text-white outline-none" placeholder="Tìm video, phim hoặc tài khoản…" prop:value=move || search_query.get() on:input=move |ev| set_search_query.set(event_target_value(&ev)) />
+                        <button type="submit" class="rounded-full bg-[#fe2c55] px-4 text-sm font-bold">"Tìm"</button>
+                        <button type="button" class="rounded-full bg-white/10 px-4 text-sm" on:click=move |_| set_search_open.set(false)>"Đóng"</button>
+                    </form>
+                </div>
+            </Show>
+
             <section
                 class="video-feed"
                 aria-label="Bảng tin video"

@@ -120,6 +120,7 @@ async fn get_feed(req: Request) -> Result<Response<ResponseBody>, Error> {
     let sort = query_value(&req, "sort").unwrap_or_default();
     let book_id = query_value(&req, "bookId");
     let limit = requested_limit(&req);
+    let search = query_value(&req, "search");
 
     // Completed Videas uploads are published without modifying their source upload rows.
     sqlx::query(
@@ -207,6 +208,7 @@ async fn get_feed(req: Request) -> Result<Response<ResponseBody>, Error> {
               WHERE f.follower_id = $1::uuid AND f.following_id = v.creator_id
             ))
             AND ($3::text IS NULL OR v.reelshort_book_id = $3)
+            AND ($6::text IS NULL OR v.description ILIKE '%' || $6 || '%' OR u.username ILIKE '%' || $6 || '%' OR COALESCE(rb.book_title, '') ILIKE '%' || $6 || '%')
             AND (
               $3::text IS NOT NULL
               OR v.reelshort_book_id IS NULL
@@ -229,6 +231,7 @@ async fn get_feed(req: Request) -> Result<Response<ResponseBody>, Error> {
     .bind(book_id.as_deref())
     .bind(sort.as_str())
     .bind(limit)
+    .bind(search.as_deref())
     .fetch_one(&pool)
     .await?;
 
