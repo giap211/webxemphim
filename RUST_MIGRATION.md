@@ -22,7 +22,8 @@ Replace the Next.js/React/TypeScript runtime with a Rust application while prese
    - Leptos 0.8 + Trunk WebAssembly frontend.
    - Native Vercel Rust functions for API routes.
    - Rust formatting, compile, wasm and release-build checks in CI.
-   - Vercel configured as a static Rust/Trunk app, not Next.js.
+   - Vercel project framework is explicitly set to Rust; install step is skipped and build output is `rust/frontend/dist`.
+- Vercel Rust functions use `vercel-rust@4.0.9`; Trunk builds the Leptos WebAssembly frontend.
 2. **Read-only data path**
    - SQLx Neon connection and health endpoint.
    - Feed response matches the existing camelCase DTO.
