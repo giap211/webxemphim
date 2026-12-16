@@ -147,7 +147,9 @@ fn ApiShortPlayer(
         let chapter = chapter_id.clone();
         let slug = platform.clone();
         spawn_local(async move {
-            let url = format!("/api/apishort?slug={slug}&bookId={book}&episode={episode}&chapterId={chapter}");
+            let url = format!(
+                "/api/apishort?slug={slug}&bookId={book}&episode={episode}&chapterId={chapter}"
+            );
             if let Ok(response) = Request::get(&url).send().await {
                 if response.ok() {
                     if let Ok(data) = response.json::<Value>().await {
@@ -224,15 +226,20 @@ fn VideoCard(
                 muted_state=muted_state
                 cached_url=video.apishort_video_url.clone()
             />
-        }.into_any()
+        }
+        .into_any()
     } else {
-        let cover = video.reelshort_cover_url.clone().unwrap_or_else(|| video.avatar.clone());
+        let cover = video
+            .reelshort_cover_url
+            .clone()
+            .unwrap_or_else(|| video.avatar.clone());
         view! {
             <div class="absolute inset-0 bg-black">
                 <img src=cover class="absolute inset-0 h-full w-full object-cover" />
                 <div class="absolute inset-0 bg-black/30"></div>
             </div>
-        }.into_any()
+        }
+        .into_any()
     };
     let id_for_like = video_id.clone();
     let id_for_double = video_id.clone();
@@ -315,16 +322,30 @@ fn App() -> impl IntoView {
         let set_videos = set_videos;
         let set_notice = set_notice;
         let set_active_id = set_active_id;
-        let url = if tab.get() == "following" { "/api/videos?feed=following" } else { "/api/videos" };
+        let url = if tab.get() == "following" {
+            "/api/videos?feed=following"
+        } else {
+            "/api/videos"
+        };
         spawn_local(async move {
             match Request::get(url).send().await {
                 Ok(response) if response.ok() => match response.json::<FeedResponse>().await {
                     Ok(feed) => {
-                        let first = feed.videos.first().map(|v| v.id.clone()).unwrap_or_default();
+                        let first = feed
+                            .videos
+                            .first()
+                            .map(|v| v.id.clone())
+                            .unwrap_or_default();
                         let count = feed.videos.len();
                         set_videos.set(feed.videos);
-                        if !first.is_empty() { set_active_id.set(first); }
-                        set_notice.set(if count == 0 { "Chưa có video để hiển thị".into() } else { String::new() });
+                        if !first.is_empty() {
+                            set_active_id.set(first);
+                        }
+                        set_notice.set(if count == 0 {
+                            "Chưa có video để hiển thị".into()
+                        } else {
+                            String::new()
+                        });
                     }
                     Err(_) => set_notice.set("Không đọc được dữ liệu bảng tin.".into()),
                 },
@@ -346,12 +367,26 @@ fn App() -> impl IntoView {
         let set_videos = set_videos;
         let set_toast = set_toast;
         spawn_local(async move {
-            if let Ok(response) = Request::post(&format!("/api/videos/{id}/like")).send().await {
-                if response.status() == 401 { set_toast.set("Hãy đăng nhập để thích video.".into()); return; }
+            if let Ok(response) = Request::post(&format!("/api/videos/{id}/like"))
+                .send()
+                .await
+            {
+                if response.status() == 401 {
+                    set_toast.set("Hãy đăng nhập để thích video.".into());
+                    return;
+                }
                 if let Ok(data) = response.json::<Value>().await {
-                    let liked = data.get("isLiked").and_then(Value::as_bool).unwrap_or(false);
+                    let liked = data
+                        .get("isLiked")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
                     let count = data.get("likes").and_then(Value::as_i64).unwrap_or(0);
-                    set_videos.update(|items| if let Some(v) = items.iter_mut().find(|v| v.id == id) { v.is_liked = liked; v.likes = count; });
+                    set_videos.update(|items| {
+                        if let Some(v) = items.iter_mut().find(|v| v.id == id) {
+                            v.is_liked = liked;
+                            v.likes = count;
+                        }
+                    });
                 }
             }
         });
@@ -361,11 +396,24 @@ fn App() -> impl IntoView {
         let set_videos = set_videos;
         let set_toast = set_toast;
         spawn_local(async move {
-            if let Ok(response) = Request::post(&format!("/api/videos/{id}/bookmark")).send().await {
-                if response.status() == 401 { set_toast.set("Hãy đăng nhập để lưu video.".into()); return; }
+            if let Ok(response) = Request::post(&format!("/api/videos/{id}/bookmark"))
+                .send()
+                .await
+            {
+                if response.status() == 401 {
+                    set_toast.set("Hãy đăng nhập để lưu video.".into());
+                    return;
+                }
                 if let Ok(data) = response.json::<Value>().await {
-                    let saved = data.get("isBookmarked").and_then(Value::as_bool).unwrap_or(false);
-                    set_videos.update(|items| if let Some(v) = items.iter_mut().find(|v| v.id == id) { v.is_bookmarked = saved; });
+                    let saved = data
+                        .get("isBookmarked")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    set_videos.update(|items| {
+                        if let Some(v) = items.iter_mut().find(|v| v.id == id) {
+                            v.is_bookmarked = saved;
+                        }
+                    });
                 }
             }
         });
@@ -374,11 +422,26 @@ fn App() -> impl IntoView {
         let set_videos = set_videos;
         let set_toast = set_toast;
         spawn_local(async move {
-            if let Ok(response) = Request::post(&format!("/api/users/{id}/follow")).send().await {
-                if response.status() == 401 { set_toast.set("Hãy đăng nhập để theo dõi.".into()); return; }
+            if let Ok(response) = Request::post(&format!("/api/users/{id}/follow"))
+                .send()
+                .await
+            {
+                if response.status() == 401 {
+                    set_toast.set("Hãy đăng nhập để theo dõi.".into());
+                    return;
+                }
                 if let Ok(data) = response.json::<Value>().await {
-                    let following = data.get("isFollowing").and_then(Value::as_bool).unwrap_or(false);
-                    set_videos.update(|items| for v in items.iter_mut() { if v.creator_id == id { v.is_following = following; } });
+                    let following = data
+                        .get("isFollowing")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    set_videos.update(|items| {
+                        for v in items.iter_mut() {
+                            if v.creator_id == id {
+                                v.is_following = following;
+                            }
+                        }
+                    });
                 }
             }
         });
