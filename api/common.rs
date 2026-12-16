@@ -2,7 +2,7 @@ use http_body_util::BodyExt;
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
-use sqlx::{PgPool, postgres::PgPoolOptions, Row};
+use sqlx::{PgPool, Row, postgres::PgPoolOptions};
 use std::time::{SystemTime, UNIX_EPOCH};
 use vercel_runtime::{Error, Request, Response, ResponseBody};
 
@@ -61,12 +61,11 @@ pub async fn current_user(req: &Request, db: &PgPool) -> Result<Option<User>, Er
         Ok(value) => value.claims,
         Err(_) => return Ok(None),
     };
-    let row = sqlx::query(
-        "SELECT id::text AS id, username, avatar, bio FROM users WHERE id=$1::uuid",
-    )
-    .bind(claims.sub)
-    .fetch_optional(db)
-    .await?;
+    let row =
+        sqlx::query("SELECT id::text AS id, username, avatar, bio FROM users WHERE id=$1::uuid")
+            .bind(claims.sub)
+            .fetch_optional(db)
+            .await?;
     Ok(row.map(|r| User {
         id: r.get("id"),
         username: r.get("username"),
@@ -116,7 +115,12 @@ pub async fn read_json<T: DeserializeOwned>(req: Request) -> Result<T, Error> {
 }
 
 pub fn path_id(req: &Request) -> Option<String> {
-    let parts: Vec<&str> = req.uri().path().split('/').filter(|p| !p.is_empty()).collect();
+    let parts: Vec<&str> = req
+        .uri()
+        .path()
+        .split('/')
+        .filter(|p| !p.is_empty())
+        .collect();
     let last = parts.last().copied()?;
     let id = if matches!(last, "like" | "bookmark" | "comments" | "follow") {
         parts.get(parts.len().checked_sub(2)?).copied()?

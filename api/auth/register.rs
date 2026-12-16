@@ -7,13 +7,26 @@ use sqlx::Row;
 use vercel_runtime::{Error, Request, run, service_fn};
 
 #[derive(Deserialize)]
-struct Input { username: String, password: String }
+struct Input {
+    username: String,
+    password: String,
+}
 
-async fn handler(req: Request) -> Result<vercel_runtime::Response<vercel_runtime::ResponseBody>, Error> {
+async fn handler(
+    req: Request,
+) -> Result<vercel_runtime::Response<vercel_runtime::ResponseBody>, Error> {
     let input: Input = common::read_json(req).await?;
     let username = input.username.trim().to_ascii_lowercase();
-    if username.len() < 3 || username.len() > 20 || !username.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') {
-        return common::error(400, "Tên tài khoản cần 3–20 ký tự, chỉ gồm chữ thường, số và dấu gạch dưới.");
+    if username.len() < 3
+        || username.len() > 20
+        || !username
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+    {
+        return common::error(
+            400,
+            "Tên tài khoản cần 3–20 ký tự, chỉ gồm chữ thường, số và dấu gạch dưới.",
+        );
     }
     if input.password.len() < 8 || input.password.len() > 72 {
         return common::error(400, "Mật khẩu cần từ 8 đến 72 ký tự.");
@@ -32,4 +45,6 @@ async fn handler(req: Request) -> Result<vercel_runtime::Response<vercel_runtime
 }
 
 #[tokio::main]
-async fn main() -> Result<(), Error> { run(service_fn(handler)).await }
+async fn main() -> Result<(), Error> {
+    run(service_fn(handler)).await
+}
