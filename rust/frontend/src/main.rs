@@ -433,7 +433,11 @@ fn App() -> impl IntoView {
             if let Ok(response) = Request::get(&url).send().await {
                 if response.ok() {
                     if let Ok(feed) = response.json::<FeedResponse>().await {
-                        let first = feed.videos.first().map(|v| v.id.clone()).unwrap_or_default();
+                        let first = feed
+                            .videos
+                            .first()
+                            .map(|v| v.id.clone())
+                            .unwrap_or_default();
                         set_videos.set(feed.videos);
                         set_active_id.set(first);
                         set_notice.set(String::new());
