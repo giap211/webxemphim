@@ -293,7 +293,7 @@ async fn handler(
         return common::error(502, "APIShort chưa trả về đường dẫn phát cho tập này.");
     };
     let expires = expiry_epoch(selected.as_ref().or(Some(&payload)));
-    sqlx::query("UPDATE videos SET apishort_video_url=$5,apishort_video_expires_at=to_timestamp($6) WHERE reelshort_book_id=$1 AND reelshort_episode=$2 AND reelshort_chapter_id=$3 AND reelshort_filtered_title=$4")
+    sqlx::query("UPDATE videos SET apishort_video_url=$5,apishort_video_expires_at=to_timestamp($6::double precision) WHERE reelshort_book_id=$1 AND reelshort_episode=$2 AND reelshort_chapter_id=$3 AND reelshort_filtered_title=$4")
         .bind(&book_id).bind(episode).bind(&chapter_id).bind(&platform).bind(&url).bind(expires).execute(&db).await?;
     common::respond(
         200,
