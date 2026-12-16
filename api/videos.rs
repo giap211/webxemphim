@@ -9,15 +9,19 @@ fn requested_limit(req: &Request) -> i64 {
         .split('&')
         .find_map(|part| {
             let (key, value) = part.split_once('=')?;
-            if key == "limit" { value.parse::<i64>().ok() } else { None }
+            if key == "limit" {
+                value.parse::<i64>().ok()
+            } else {
+                None
+            }
         })
         .unwrap_or(30)
         .clamp(1, 100)
 }
 
 async fn handler(req: Request) -> Result<Value, Error> {
-    let database_url = std::env::var("DATABASE_URL")
-        .map_err(|_| "DATABASE_URL is not configured")?;
+    let database_url =
+        std::env::var("DATABASE_URL").map_err(|_| "DATABASE_URL is not configured")?;
     let pool = PgPoolOptions::new()
         .max_connections(2)
         .acquire_timeout(std::time::Duration::from_secs(10))
@@ -69,7 +73,7 @@ async fn handler(req: Request) -> Result<Value, Error> {
           ORDER BY v.created_at DESC
           LIMIT $1
         ) AS feed_row
-        "#
+        "#,
     )
     .bind(limit)
     .fetch_one(&pool)

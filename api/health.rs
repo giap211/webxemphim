@@ -3,8 +3,8 @@ use sqlx::postgres::PgPoolOptions;
 use vercel_runtime::{Error, Request, run, service_fn};
 
 async fn handler(_req: Request) -> Result<Value, Error> {
-    let database_url = std::env::var("DATABASE_URL")
-        .map_err(|_| "DATABASE_URL is not configured")?;
+    let database_url =
+        std::env::var("DATABASE_URL").map_err(|_| "DATABASE_URL is not configured")?;
     let pool = PgPoolOptions::new()
         .max_connections(1)
         .acquire_timeout(std::time::Duration::from_secs(8))

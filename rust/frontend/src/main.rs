@@ -42,7 +42,11 @@ fn App() -> impl IntoView {
                 Ok(feed) => {
                     let count = feed.videos.len();
                     set_videos.set(feed.videos);
-                    set_notice.set(if count == 0 { "Chưa có video để hiển thị".into() } else { String::new() });
+                    set_notice.set(if count == 0 {
+                        "Chưa có video để hiển thị".into()
+                    } else {
+                        String::new()
+                    });
                 }
                 Err(_) => set_notice.set("Không đọc được dữ liệu bảng tin.".into()),
             },
