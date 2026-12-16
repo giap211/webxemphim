@@ -110,7 +110,10 @@ async fn get_feed(req: Request) -> Result<Response<ResponseBody>, Error> {
         .await?;
 
     // Keep both capped source syncs concurrent so the feed remains responsive.
-    let _ = tokio::join!(sources::sync_huangguo_feed(&pool), sources::sync_apishort_feed(&pool));
+    let _ = tokio::join!(
+        sources::sync_huangguo_feed(&pool),
+        sources::sync_apishort_feed(&pool)
+    );
 
     let user_id = common::current_user(&req, &pool).await?.map(|user| user.id);
     let feed = query_value(&req, "feed").unwrap_or_default();
