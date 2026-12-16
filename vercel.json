@@ -1,9 +1,11 @@
 {
-  "buildCommand": ". /rust/env && rustup target add wasm32-unknown-unknown && cargo install trunk --locked && cd rust/frontend && trunk build --release",
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal && . \"$HOME/.cargo/env\" && rustup target add wasm32-unknown-unknown && cargo install trunk --locked && cd rust/frontend && trunk build --release",
   "outputDirectory": "rust/frontend/dist",
   "functions": {
     "api/**/*.rs": {
-      "maxDuration": 30
+      "maxDuration": 60
     }
   },
   "rewrites": [
