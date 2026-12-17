@@ -472,13 +472,7 @@ fn App() -> impl IntoView {
     });
     refresh_feed.run(());
 
-    spawn_local(async move {
-        if let Ok(response) = Request::get("/api/auth/me").send().await {
-            if let Ok(data) = response.json::<UserResponse>().await {
-                set_user.set(data.user);
-            }
-        }
-    });
+    // Authentication endpoints are intentionally deferred until the Huangguo feed is stable.
 
     let like_action = Callback::new(move |id: String| {
         let set_videos = set_videos;
