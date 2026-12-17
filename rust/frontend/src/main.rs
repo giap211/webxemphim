@@ -49,10 +49,10 @@ fn attach_hls(video: &web_sys::HtmlVideoElement, src: &str) -> bool {
     let Ok(attach_fn) = attach_value.dyn_into::<Function>() else {
         return false;
     };
-    if load_fn.call1(&instance, &JsValue::from_str(src)).is_err() {
+    if attach_fn.call1(&instance, video.as_ref()).is_err() {
         return false;
     }
-    attach_fn.call1(&instance, video.as_ref()).is_ok()
+    load_fn.call1(&instance, &JsValue::from_str(src)).is_ok()
 }
 
 #[derive(Clone, Debug, Deserialize)]
