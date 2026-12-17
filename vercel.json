@@ -5,14 +5,9 @@
   "buildCommand": "bash scripts/build-rust-frontend.sh",
   "outputDirectory": "rust/frontend/dist",
   "functions": {
-    "api/**/*.rs": {
-      "maxDuration": 60
-    }
+    "api/huangguo.rs": { "maxDuration": 60 }
   },
   "rewrites": [
-    {
-      "source": "/((?!api/).*)",
-      "destination": "/index.html"
-    }
+    { "source": "/((?!api/).*)", "destination": "/index.html" }
   ]
 }

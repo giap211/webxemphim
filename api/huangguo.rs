@@ -1,183 +1,106 @@
-#[path = "common.rs"]
-mod common;
+use reqwest::Client;
 use serde_json::{Value, json};
-use sqlx::Row;
-use vercel_runtime::{Error, Request, run, service_fn};
+use std::collections::HashSet;
+use std::time::Duration;
+use vercel_runtime::{Error, Request, Response, ResponseBody, run, service_fn};
 
-const SITE: &str = "https://huangguoai.io";
-const WORKER: &str = "https://huangguo-parser.13681235735.workers.dev";
+const SITE: &str = "https://huangguoai.com";
+const IMAGE_PROXY: &str = "https://huangguo-parser.13681235735.workers.dev";
+const CATEGORIES: [&str; 4] = ["ai-duanju", "ai-manju", "ai-huanlian", "ai-mogai"];
 
-fn param(req: &Request, name: &str) -> Option<String> {
-    req.uri().query()?.split('&').find_map(|part| {
-        let (key, value) = part.split_once('=')?;
-        (key == name).then(|| value.to_owned())
-    })
+fn text_field<'a>(item: &'a Value, keys: &[&str]) -> &'a str {
+    keys.iter().find_map(|key| item.get(*key).and_then(Value::as_str))
+        .filter(|value| !value.trim().is_empty()).unwrap_or("")
 }
-
-fn clean(raw: &str) -> String {
-    let mut output = String::new();
+fn clean(value: &str) -> String {
+    let mut out = String::new();
     let mut in_tag = false;
-    for ch in raw.chars() {
+    for ch in value.chars() {
         match ch {
-            '<' => in_tag = true,
-            '>' => in_tag = false,
-            _ if !in_tag => output.push(ch),
-            _ => {}
+            '<' => in_tag = true, '>' => in_tag = false,
+            _ if !in_tag => out.push(ch), _ => {}
         }
     }
-    output.split_whitespace().collect::<Vec<_>>().join(" ")
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
-
-fn cover_url(raw: &str) -> Option<String> {
-    let absolute = if raw.starts_with("//") {
-        format!("https:{raw}")
-    } else if raw.starts_with('/') {
-        format!("{SITE}{raw}")
-    } else {
-        raw.to_owned()
-    };
-    if !absolute.starts_with("https://") {
-        return None;
-    }
+fn items_from(payload: &Value) -> Vec<Value> {
+    let data = payload.get("data").unwrap_or(payload);
+    data.get("items").or_else(|| data.get("list")).and_then(Value::as_array)
+        .cloned().or_else(|| data.as_array().cloned()).unwrap_or_default()
+}
+fn cover_url(raw: &str) -> String {
+    let absolute = if raw.starts_with("//") { format!("https:{raw}") }
+        else if raw.starts_with('/') { format!("{SITE}{raw}") } else { raw.to_owned() };
+    if !absolute.starts_with("https://") { return String::new(); }
     let encoded: String = url::form_urlencoded::byte_serialize(absolute.as_bytes()).collect();
-    Some(format!("{WORKER}/media?url={encoded}"))
+    format!("{IMAGE_PROXY}/media?url={encoded}")
 }
-
-async fn handler(
-    req: Request,
-) -> Result<vercel_runtime::Response<vercel_runtime::ResponseBody>, Error> {
-    if param(&req, "mode").as_deref() != Some("episodes") {
-        return common::error(400, "Yêu cầu Huangguo không hợp lệ.");
-    }
-    let Some(book_id) = param(&req, "id") else {
-        return common::error(400, "Thiếu mã phim Huangguo.");
-    };
-    let Some(source_id) = book_id.strip_prefix("hg-") else {
-        return common::error(400, "Mã phim Huangguo không hợp lệ.");
-    };
-    if source_id.is_empty()
-        || source_id.len() > 120
-        || !source_id
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-    {
-        return common::error(400, "Mã phim Huangguo không hợp lệ.");
-    }
-
-    let response = reqwest::Client::new()
-        .get(format!("{SITE}/api/videos/{}", source_id))
+fn episode_count(item: &Value) -> i64 {
+    ["episode_count", "total_episodes", "episodes_count"].iter()
+        .find_map(|key| item.get(*key).and_then(|v| v.as_i64().or_else(|| v.as_str()?.parse().ok())))
+        .unwrap_or(1).clamp(1, 2000)
+}
+async fn fetch_catalog(client: &Client, path: &str) -> Result<Vec<Value>, reqwest::Error> {
+    let response = client.get(format!("{SITE}{path}"))
         .header("Accept", "application/json, text/plain, */*")
-        .header(
-            "User-Agent",
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
-        )
-        .header("Referer", format!("{SITE}/"))
-        .send()
-        .await?;
-    let status = response.status();
-    if !status.is_success() {
-        return common::respond(
-            502,
-            json!({ "error": format!("Huangguo detail HTTP {}", status.as_u16()) }),
-            None,
-        );
-    }
-    let payload: Value = response.json().await.unwrap_or(Value::Null);
-    let item = payload.get("data").unwrap_or(&payload);
-    if item.get("id").is_none() && item.get("video_id").is_none() {
-        return common::error(502, "Huangguo không trả về thông tin bộ phim.");
-    }
-    let title = clean(
-        item.get("title")
-            .or_else(|| item.get("name"))
-            .or_else(|| item.get("vod_name"))
-            .and_then(Value::as_str)
-            .unwrap_or("Phim Huangguo"),
-    );
-    let title = title.chars().take(240).collect::<String>();
-    let description = clean(
-        item.get("description")
-            .or_else(|| item.get("desc"))
-            .and_then(Value::as_str)
-            .unwrap_or(""),
-    );
-    let raw_cover = item
-        .get("cover")
-        .or_else(|| item.get("cover_url"))
-        .or_else(|| item.get("poster"))
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    let cover = cover_url(raw_cover);
-    let count = item
-        .get("episode_count")
-        .or_else(|| item.get("total_episodes"))
-        .or_else(|| item.get("episodes_count"))
-        .and_then(|v| v.as_i64().or_else(|| v.as_str()?.parse::<i64>().ok()))
-        .unwrap_or(1)
-        .clamp(1, 2000);
-    let raw_episodes = item.get("episodes").and_then(Value::as_array);
-    let mut episodes = Vec::new();
-    if let Some(raw) = raw_episodes.filter(|v| !v.is_empty()) {
-        for (index, ep) in raw.iter().enumerate() {
-            let fallback = index as i64 + 1;
-            let number = ep
-                .get("ep_num")
-                .or_else(|| ep.get("episode"))
-                .or_else(|| ep.get("episode_no"))
-                .or_else(|| ep.get("number"))
-                .and_then(|v| v.as_i64().or_else(|| v.as_str()?.parse::<i64>().ok()))
-                .filter(|n| *n > 0)
-                .unwrap_or(fallback);
-            let chapter_id = ep
-                .get("id")
-                .or_else(|| ep.get("chapter_id"))
-                .or_else(|| ep.get("episode_id"))
-                .or_else(|| ep.get("ep_num"))
-                .map(|v| {
-                    v.as_str()
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| v.to_string())
-                })
-                .unwrap_or_else(|| number.to_string());
-            let episode_title = clean(
-                ep.get("title")
-                    .or_else(|| ep.get("name"))
-                    .and_then(Value::as_str)
-                    .unwrap_or(&format!("Tập {number}")),
-            );
-            episodes.push((number, chapter_id, episode_title));
-        }
-    } else {
-        for number in 1..=count {
-            episodes.push((number, number.to_string(), format!("Tập {number}")));
-        }
-    }
-
-    let db = common::pool().await?;
-    let creator_id: String = sqlx::query_scalar(
-        "INSERT INTO users(username,avatar,bio) VALUES('huangguo_official','https://placehold.co/100x100/25252b/ffffff?text=HG','Phim ngắn từ Huangguo') ON CONFLICT(username) DO UPDATE SET bio=EXCLUDED.bio RETURNING id::text"
-    ).fetch_one(&db).await?;
-    sqlx::query("INSERT INTO reelshort_books(book_id,filtered_title,book_title,book_pic,special_desc,chapter_count,shelf_name,synced_at) VALUES($1,'huangguo',$2,$3,$4,$5,'huangguo',NOW()) ON CONFLICT(book_id) DO UPDATE SET book_title=EXCLUDED.book_title,book_pic=COALESCE(EXCLUDED.book_pic,reelshort_books.book_pic),special_desc=EXCLUDED.special_desc,chapter_count=GREATEST(EXCLUDED.chapter_count,reelshort_books.chapter_count),synced_at=NOW()")
-        .bind(&book_id).bind(&title).bind(cover.as_deref()).bind(description.chars().take(1000).collect::<String>()).bind(episodes.len() as i32).execute(&db).await?;
-    for (number, chapter_id, episode_title) in &episodes {
-        sqlx::query("INSERT INTO reelshort_episodes(book_id,episode,chapter_id,chapter_name) VALUES($1,$2,$3,$4) ON CONFLICT(book_id,episode) DO UPDATE SET chapter_id=EXCLUDED.chapter_id,chapter_name=EXCLUDED.chapter_name")
-            .bind(&book_id).bind(*number as i32).bind(chapter_id).bind(episode_title).execute(&db).await?;
-        let description = format!("{} · {}", title, episode_title)
-            .chars()
-            .take(500)
-            .collect::<String>();
-        sqlx::query("INSERT INTO videos(creator_id,description,music,reelshort_book_id,reelshort_episode,reelshort_chapter_id,reelshort_filtered_title,reelshort_cover_url,created_at) VALUES($1::uuid,$2,$3,$4,$5,$6,'huangguo',$7,NOW()-(($8::int-$5::int)*INTERVAL '1 second')) ON CONFLICT (reelshort_book_id,reelshort_episode) WHERE reelshort_book_id IS NOT NULL DO UPDATE SET description=EXCLUDED.description,reelshort_chapter_id=EXCLUDED.reelshort_chapter_id,reelshort_cover_url=COALESCE(EXCLUDED.reelshort_cover_url,videos.reelshort_cover_url),music=EXCLUDED.music")
-            .bind(&creator_id).bind(description).bind(format!("Huangguo · {} tập", episodes.len())).bind(&book_id).bind(*number as i32).bind(chapter_id).bind(cover.as_deref()).bind(episodes.len() as i32).execute(&db).await?;
-    }
-    let episode_data: Vec<Value> = episodes.iter().map(|(number, chapter, name)| json!({ "number": number, "chapterId": chapter, "title": name })).collect();
-    common::respond(
-        200,
-        json!({ "ok": true, "bookId": book_id, "title": title, "episodeCount": episodes.len(), "episodes": episode_data }),
-        None,
-    )
+        .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36")
+        .header("Referer", format!("{SITE}/")).send().await?.error_for_status()?;
+    let payload: Value = response.json().await?;
+    Ok(items_from(&payload))
 }
+async fn handler(_req: Request) -> Result<Response<ResponseBody>, Error> {
+    let client = Client::builder().timeout(Duration::from_secs(15)).build()?;
+    let mut unique = HashSet::new();
+    let mut videos = Vec::new();
+    let mut successes = 0usize;
+    let mut errors = Vec::new();
+    let mut catalogs = Vec::new();
 
+    // Four valid categories; if all fail, make one latest-feed fallback request.
+    for category in CATEGORIES {
+        let path = format!("/api/videos/category/{category}?page=1&size=20");
+        match fetch_catalog(&client, &path).await {
+            Ok(items) => { successes += 1; catalogs.extend(items); }
+            Err(error) => errors.push(format!("{category}: {error}")),
+        }
+    }
+    if successes == 0 {
+        match fetch_catalog(&client, "/api/home/latest?page=1&size=20").await {
+            Ok(items) => { successes += 1; catalogs.extend(items); }
+            Err(error) => errors.push(format!("latest: {error}")),
+        }
+    }
+    for item in catalogs {
+        let source_id = text_field(&item, &["id", "video_id", "vod_id"]).trim();
+        let title = clean(text_field(&item, &["title", "name", "vod_name"]));
+        if source_id.is_empty() || title.is_empty() || !unique.insert(source_id.to_owned()) { continue; }
+        let book_id = format!("hg-{source_id}");
+        let cover = cover_url(text_field(&item, &["cover", "cover_url", "poster", "vod_pic"]));
+        let description = clean(text_field(&item, &["description", "desc", "vod_desc"]));
+        let count = episode_count(&item);
+        let caption = if description.is_empty() { format!("{title} · {count} tập") }
+            else { format!("{title} · {description} · {count} tập") };
+        let direct_video = text_field(&item, &["video_url", "videoUrl", "play_url", "playUrl", "stream_url", "m3u8"]);
+        videos.push(json!({
+            "id": book_id, "creatorId": "huangguo-official", "username": "@Huangguo",
+            "description": caption.chars().take(500).collect::<String>(),
+            "music": format!("Huangguo · {count} tập"), "avatar": cover,
+            "reelshortBookId": book_id, "reelshortEpisode": 1, "reelshortChapterId": "1",
+            "reelshortFilteredTitle": "huangguo", "reelshortCoverUrl": cover,
+            "apishortVideoUrl": if direct_video.starts_with("https://") { direct_video } else { "" },
+            "episodeCount": count, "likes": 0, "commentCount": 0,
+            "isLiked": false, "isBookmarked": false, "isFollowing": false, "comments": []
+        }));
+        if videos.len() >= 60 { break; }
+    }
+    let status = if videos.is_empty() { 502 } else { 200 };
+    let payload = if videos.is_empty() {
+        json!({"videos": [], "source": "huangguo", "error": "Không lấy được danh sách phim Huangguo.", "details": errors})
+    } else { json!({"videos": videos, "source": "huangguo", "categoriesFetched": successes}) };
+    Ok(Response::builder().status(status)
+        .header("Content-Type", "application/json; charset=utf-8")
+        .header("Cache-Control", "s-maxage=300, stale-while-revalidate=600")
+        .body(ResponseBody::from(payload.to_string()))?)
+}
 #[tokio::main]
-async fn main() -> Result<(), Error> {
-    run(service_fn(handler)).await
-}
+async fn main() -> Result<(), Error> { run(service_fn(handler)).await }

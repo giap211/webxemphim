@@ -443,11 +443,7 @@ fn App() -> impl IntoView {
         let set_videos = set_videos;
         let set_notice = set_notice;
         let set_active_id = set_active_id;
-        let url = if tab.get() == "following" {
-            "/api/videos?feed=following"
-        } else {
-            "/api/videos"
-        };
+        let url = "/api/huangguo";
         spawn_local(async move {
             match Request::get(url).send().await {
                 Ok(response) if response.ok() => match response.json::<FeedResponse>().await {
