@@ -54,6 +54,40 @@ fn param(req: &Request, key: &str) -> Option<String> {
 }
 async fn handler(req: Request) -> Result<Response<ResponseBody>, Error> {
     let client = Client::builder().timeout(Duration::from_secs(18)).build()?;
+    if param(&req, "mode").as_deref() == Some("playback") {
+        let id = param(&req, "id").unwrap_or_default();
+        let ep = param(&req, "ep").unwrap_or_else(|| "1".to_owned());
+        let source_id = id.strip_prefix("hg-").unwrap_or(&id);
+        if source_id.is_empty()
+            || !source_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+            || ep.parse::<u32>().is_err()
+        {
+            return Ok(Response::builder().status(400).header("Content-Type", "application/json")
+                .body(ResponseBody::from(json!({"error":"Mã phim hoặc tập không hợp lệ"}).to_string()))?);
+        }
+        let playback_url = format!("{SITE}/api/videos/{source_id}/episodes/{ep}/playback");
+        let upstream = client.post(playback_url)
+            .header("Accept", "application/json, text/plain, */*")
+            .header("Content-Type", "application/json")
+            .header("Origin", SITE)
+            .header("Referer", format!("{SITE}/"))
+            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36")
+            .json(&json!({}))
+            .send().await?;
+        let status = upstream.status();
+        let payload = upstream.json::<Value>().await.unwrap_or(Value::Null);
+        let data = payload.get("data").unwrap_or(&payload);
+        let stream = data.pointer("/streams/main").and_then(Value::as_str).unwrap_or("");
+        if !status.is_success() || stream.is_empty() {
+            return Ok(Response::builder().status(502).header("Content-Type", "application/json; charset=utf-8")
+                .body(ResponseBody::from(json!({"error":"Huangguo chưa trả về luồng phát","upstreamStatus":status.as_u16(),"details":payload}).to_string()))?);
+        }
+        let body = json!({"videoUrl":stream,"format":"hls","timestamp":data.get("timestamp").cloned().unwrap_or(Value::Null)});
+        return Ok(Response::builder().status(200).header("Content-Type", "application/json; charset=utf-8")
+            .header("Cache-Control", "no-store")
+            .body(ResponseBody::from(body.to_string()))?);
+    }
+
     if param(&req, "mode").as_deref() == Some("episodes") {
         let id = param(&req, "id").unwrap_or_default();
         let source_id = id.strip_prefix("hg-").unwrap_or(&id);
