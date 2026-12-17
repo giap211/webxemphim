@@ -181,6 +181,85 @@ fn VideasPlayer(
 }
 
 #[component]
+fn HuangguoPlayer(
+    video_id: String,
+    episode: i32,
+    active_id: ReadSignal<String>,
+    muted_state: ReadSignal<bool>,
+) -> impl IntoView {
+    let (video_url, set_video_url) = signal(String::new());
+    let (error, set_error) = signal(String::new());
+    let video_ref: NodeRef<leptos::html::Video> = NodeRef::new();
+    let request_id = video_id.clone();
+    spawn_local(async move {
+        let url = format!("/api/huangguo?mode=playback&id={request_id}&ep={episode}");
+        match Request::get(&url).send().await {
+            Ok(response) if response.ok() => match response.json::<Value>().await {
+                Ok(data) => {
+                    if let Some(src) = data.get("videoUrl").and_then(Value::as_str) {
+                        if src.starts_with("https://") {
+                            set_video_url.set(src.to_owned());
+                        } else {
+                            set_error.set("Nguồn phát trả về URL không hợp lệ.".into());
+                        }
+                    } else {
+                        set_error.set(data.get("error").and_then(Value::as_str)
+                            .unwrap_or("Không tìm thấy luồng video.").to_owned());
+                    }
+                }
+                Err(_) => set_error.set("Không đọc được dữ liệu phát video.".into()),
+            },
+            Ok(response) => {
+                let status = response.status();
+                let message = response.text().await.unwrap_or_default();
+                set_error.set(format!("Không lấy được luồng phát ({status}): {}", message.chars().take(180).collect::<String>()));
+            }
+            Err(_) => set_error.set("Không kết nối được máy chủ phát video.".into()),
+        }
+    });
+    Effect::new(move |_| {
+        let src = video_url.get();
+        let active = active_id.get() == video_id;
+        if let Some(video) = video_ref.get() {
+            video.set_muted(muted_state.get());
+            if !src.is_empty() {
+                if src.contains(".m3u8") {
+                    if !attach_hls(&video, &src) {
+                        video.set_src(&src);
+                    }
+                } else {
+                    video.set_src(&src);
+                }
+            }
+            if active {
+                let _ = video.play();
+            } else {
+                video.pause();
+            }
+        }
+    });
+    view! {
+        <div class="absolute inset-0 bg-black">
+            <video
+                node_ref=video_ref
+                class="absolute inset-0 h-full w-full object-contain"
+                autoplay=true
+                muted=move || muted_state.get()
+                playsinline=true
+                controls=false
+                preload="auto"
+            ></video>
+            <Show when=move || video_url.get().is_empty() && error.get().is_empty()>
+                <div class="absolute inset-0 flex items-center justify-center text-sm text-white/70">"Đang lấy luồng phát Huangguo…"</div>
+            </Show>
+            <Show when=move || !error.get().is_empty()>
+                <div class="absolute inset-x-5 bottom-36 rounded-xl bg-black/80 p-3 text-center text-xs text-white">{move || error.get()}</div>
+            </Show>
+        </div>
+    }
+}
+
+#[component]
 fn ApiShortPlayer(
     book_id: String,
     chapter_id: String,
@@ -272,6 +351,15 @@ fn VideoCard(
         }.into_any()
     } else if let Some(asset_id) = video.videas_asset_id.clone() {
         view! { <VideasPlayer asset_id=asset_id video_id=video_id.clone() active_id=active_id muted_state=muted_state /> }.into_any()
+    } else if video.id.starts_with("hg-") {
+        view! {
+            <HuangguoPlayer
+                video_id=video.id.clone()
+                episode=video.reelshort_episode.unwrap_or(1)
+                active_id=active_id
+                muted_state=muted_state
+            />
+        }.into_any()
     } else if let (Some(book_id), Some(chapter_id), Some(episode)) = (
         video.reelshort_book_id.clone(),
         video.reelshort_chapter_id.clone(),
