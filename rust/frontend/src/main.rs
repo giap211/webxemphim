@@ -148,16 +148,24 @@ fn VideasPlayer(
 ) -> impl IntoView {
     let (embed_url, set_embed_url) = signal(String::new());
     let asset = asset_id.clone();
-    spawn_local(async move {
-        let url = format!("/api/videas/playback?assetId={asset}");
-        if let Ok(response) = Request::get(&url).send().await {
-            if response.ok() {
-                if let Ok(data) = response.json::<Value>().await {
-                    if let Some(url) = data.get("embedUrl").and_then(Value::as_str) {
-                        set_embed_url.set(url.to_owned());
+    let (requested, set_requested) = signal(false);
+    Effect::new(move |_| {
+        if active_id.get() == video_id && !requested.get() {
+            set_requested.set(true);
+            let asset = asset.clone();
+            let set_embed_url = set_embed_url;
+            spawn_local(async move {
+                let url = format!("/api/videas/playback?assetId={asset}");
+                if let Ok(response) = Request::get(&url).send().await {
+                    if response.ok() {
+                        if let Ok(data) = response.json::<Value>().await {
+                            if let Some(url) = data.get("embedUrl").and_then(Value::as_str) {
+                                set_embed_url.set(url.to_owned());
+                            }
+                        }
                     }
                 }
-            }
+            });
         }
     });
     let id = video_id.clone();
@@ -168,8 +176,8 @@ fn VideasPlayer(
                 class="absolute inset-0 w-full h-full border-0"
                 src=move || {
                     let base = embed_url.get();
-                    if base.is_empty() { return String::new(); }
-                    let autoplay = if active_id.get() == id { "1" } else { "0" };
+                    if base.is_empty() || active_id.get() != id { return String::new(); }
+                    let autoplay = "1";
                     let muted = if muted_state.get() { "1" } else { "0" };
                     format!("{base}{}autoplay={autoplay}&muted={muted}", if base.contains('?') { "&" } else { "?" })
                 }
@@ -191,30 +199,39 @@ fn HuangguoPlayer(
     let (error, set_error) = signal(String::new());
     let video_ref: NodeRef<leptos::html::Video> = NodeRef::new();
     let request_id = video_id.clone();
-    spawn_local(async move {
-        let url = format!("/api/huangguo?mode=playback&id={request_id}&ep={episode}");
-        match Request::get(&url).send().await {
-            Ok(response) if response.ok() => match response.json::<Value>().await {
-                Ok(data) => {
-                    if let Some(src) = data.get("videoUrl").and_then(Value::as_str) {
-                        if src.starts_with("https://") {
-                            set_video_url.set(src.to_owned());
-                        } else {
-                            set_error.set("Nguồn phát trả về URL không hợp lệ.".into());
+    let (requested, set_requested) = signal(false);
+    Effect::new(move |_| {
+        if active_id.get() == request_id && !requested.get() {
+            set_requested.set(true);
+            let request_id = request_id.clone();
+            let set_video_url = set_video_url;
+            let set_error = set_error;
+            spawn_local(async move {
+                let url = format!("/api/huangguo?mode=playback&id={request_id}&ep={episode}");
+                match Request::get(&url).send().await {
+                    Ok(response) if response.ok() => match response.json::<Value>().await {
+                        Ok(data) => {
+                            if let Some(src) = data.get("videoUrl").and_then(Value::as_str) {
+                                if src.starts_with("https://") {
+                                    set_video_url.set(src.to_owned());
+                                } else {
+                                    set_error.set("Nguồn phát trả về URL không hợp lệ.".into());
+                                }
+                            } else {
+                                set_error.set(data.get("error").and_then(Value::as_str)
+                                    .unwrap_or("Không tìm thấy luồng video.").to_owned());
+                            }
                         }
-                    } else {
-                        set_error.set(data.get("error").and_then(Value::as_str)
-                            .unwrap_or("Không tìm thấy luồng video.").to_owned());
+                        Err(_) => set_error.set("Không đọc được dữ liệu phát video.".into()),
+                    },
+                    Ok(response) => {
+                        let status = response.status();
+                        let message = response.text().await.unwrap_or_default();
+                        set_error.set(format!("Không lấy được luồng phát ({status}): {}", message.chars().take(180).collect::<String>()));
                     }
+                    Err(_) => set_error.set("Không kết nối được máy chủ phát video.".into()),
                 }
-                Err(_) => set_error.set("Không đọc được dữ liệu phát video.".into()),
-            },
-            Ok(response) => {
-                let status = response.status();
-                let message = response.text().await.unwrap_or_default();
-                set_error.set(format!("Không lấy được luồng phát ({status}): {}", message.chars().take(180).collect::<String>()));
-            }
-            Err(_) => set_error.set("Không kết nối được máy chủ phát video.".into()),
+            });
         }
     });
     Effect::new(move |_| {
@@ -222,19 +239,19 @@ fn HuangguoPlayer(
         let active = active_id.get() == video_id;
         if let Some(video) = video_ref.get() {
             video.set_muted(muted_state.get());
-            if !src.is_empty() {
+            if active && !src.is_empty() {
                 if src.contains(".m3u8") {
                     if !attach_hls(&video, &src) {
                         video.set_src(&src);
                     }
-                } else {
+                } else if video.get_attribute("src").as_deref() != Some(src.as_str()) {
                     video.set_src(&src);
                 }
-            }
-            if active {
                 let _ = video.play();
             } else {
                 video.pause();
+                let _ = video.remove_attribute("src");
+                video.load();
             }
         }
     });
@@ -247,7 +264,7 @@ fn HuangguoPlayer(
                 muted=move || muted_state.get()
                 playsinline=true
                 controls=false
-                preload="auto"
+                preload="none"
             ></video>
             <Show when=move || video_url.get().is_empty() && error.get().is_empty()>
                 <div class="absolute inset-0 flex items-center justify-center text-sm text-white/70">"Đang lấy luồng phát Huangguo…"</div>
@@ -272,47 +289,65 @@ fn ApiShortPlayer(
 ) -> impl IntoView {
     let (video_url, set_video_url) = signal(cached_url.unwrap_or_default());
     let video_ref: NodeRef<leptos::html::Video> = NodeRef::new();
+    let (requested, set_requested) = signal(false);
+    let book = book_id.clone();
+    let chapter = chapter_id.clone();
+    let slug = platform.clone();
     Effect::new(move |_| {
-        let src = video_url.get();
-        if src.contains(".m3u8") {
-            if let Some(video) = video_ref.get() {
-                if !attach_hls(&video, &src) {
-                    video.set_src(&src);
-                }
-            }
-        }
-    });
-    if video_url.get_untracked().is_empty() {
-        let book = book_id.clone();
-        let chapter = chapter_id.clone();
-        let slug = platform.clone();
-        spawn_local(async move {
-            let url = format!(
-                "/api/apishort?slug={slug}&bookId={book}&episode={episode}&chapterId={chapter}"
-            );
-            if let Ok(response) = Request::get(&url).send().await {
-                if response.ok() {
-                    if let Ok(data) = response.json::<Value>().await {
-                        if let Some(src) = data.get("videoUrl").and_then(Value::as_str) {
-                            set_video_url.set(src.to_owned());
+        if active_id.get() == video_id && video_url.get().is_empty() && !requested.get() {
+            set_requested.set(true);
+            let book = book.clone();
+            let chapter = chapter.clone();
+            let slug = slug.clone();
+            let set_video_url = set_video_url;
+            spawn_local(async move {
+                let url = format!(
+                    "/api/apishort?slug={slug}&bookId={book}&episode={episode}&chapterId={chapter}"
+                );
+                if let Ok(response) = Request::get(&url).send().await {
+                    if response.ok() {
+                        if let Ok(data) = response.json::<Value>().await {
+                            if let Some(src) = data.get("videoUrl").and_then(Value::as_str) {
+                                set_video_url.set(src.to_owned());
+                            }
                         }
                     }
                 }
+            });
+        }
+    });
+    Effect::new(move |_| {
+        let active = active_id.get() == video_id;
+        let src = video_url.get();
+        if let Some(video) = video_ref.get() {
+            video.set_muted(muted_state.get());
+            if active && !src.is_empty() {
+                if src.contains(".m3u8") {
+                    if !attach_hls(&video, &src) {
+                        video.set_src(&src);
+                    }
+                } else if video.get_attribute("src").as_deref() != Some(src.as_str()) {
+                    video.set_src(&src);
+                }
+                let _ = video.play();
+            } else {
+                video.pause();
+                let _ = video.remove_attribute("src");
+                video.load();
             }
-        });
-    }
+        }
+    });
     let id = video_id.clone();
     view! {
         <div class="absolute inset-0 bg-black">
             <video
+                node_ref=video_ref
                 class="absolute inset-0 h-full w-full object-contain"
-                src=move || video_url.get()
-                autoplay=move || active_id.get() == id
                 muted=move || muted_state.get()
                 playsinline=true
                 loop=true
                 controls=false
-                preload="metadata"
+                preload="none"
             ></video>
             <Show when=move || video_url.get().is_empty()>
                 <div class="absolute inset-0 flex items-center justify-center text-sm text-white/70">"Đang tải video tập phim…"</div>
@@ -339,11 +374,10 @@ fn VideoCard(
             <div class="yt-wrapper">
                 <iframe
                     title="YouTube Shorts player"
-                    src=move || format!(
-                        "https://www.youtube.com/embed/{yt_id}?autoplay={}&mute={}&controls=0&playsinline=1&loop=1&playlist={yt_id}&rel=0&modestbranding=1",
-                        if active_id.get() == id { 1 } else { 0 },
-                        if muted_state.get() { 1 } else { 0 }
-                    )
+                    src=move || if active_id.get() == id {
+                        format!("https://www.youtube.com/embed/{yt_id}?autoplay=1&mute={}&controls=0&playsinline=1&loop=1&playlist={yt_id}&rel=0&modestbranding=1",
+                            if muted_state.get() { 1 } else { 0 })
+                    } else { String::new() }
                     allow="autoplay; encrypted-media; picture-in-picture"
                     allowfullscreen=true
                 ></iframe>
@@ -385,7 +419,7 @@ fn VideoCard(
             .unwrap_or_else(|| video.avatar.clone());
         view! {
             <div class="absolute inset-0 bg-black">
-                <img src=cover class="absolute inset-0 h-full w-full object-cover" />
+                <img src=cover loading="lazy" decoding="async" class="absolute inset-0 h-full w-full object-cover" />
                 <div class="absolute inset-0 bg-black/30"></div>
             </div>
         }
