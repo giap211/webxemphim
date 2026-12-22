@@ -149,8 +149,9 @@ fn VideasPlayer(
     let (embed_url, set_embed_url) = signal(String::new());
     let asset = asset_id.clone();
     let (requested, set_requested) = signal(false);
+    let request_video_id = video_id.clone();
     Effect::new(move |_| {
-        if active_id.get() == video_id && !requested.get() {
+        if active_id.get() == request_video_id && !requested.get() {
             set_requested.set(true);
             let asset = asset.clone();
             let set_embed_url = set_embed_url;
@@ -290,11 +291,12 @@ fn ApiShortPlayer(
     let (video_url, set_video_url) = signal(cached_url.unwrap_or_default());
     let video_ref: NodeRef<leptos::html::Video> = NodeRef::new();
     let (requested, set_requested) = signal(false);
+    let request_video_id = video_id.clone();
     let book = book_id.clone();
     let chapter = chapter_id.clone();
     let slug = platform.clone();
     Effect::new(move |_| {
-        if active_id.get() == video_id && video_url.get().is_empty() && !requested.get() {
+        if active_id.get() == request_video_id && video_url.get().is_empty() && !requested.get() {
             set_requested.set(true);
             let book = book.clone();
             let chapter = chapter.clone();
@@ -316,8 +318,9 @@ fn ApiShortPlayer(
             });
         }
     });
+    let player_video_id = video_id.clone();
     Effect::new(move |_| {
-        let active = active_id.get() == video_id;
+        let active = active_id.get() == player_video_id;
         let src = video_url.get();
         if let Some(video) = video_ref.get() {
             video.set_muted(muted_state.get());
